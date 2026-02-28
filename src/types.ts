@@ -62,3 +62,33 @@ export interface CliArgs {
   output: string;
   githubToken?: string;
 }
+
+export interface SubmitArgs extends CliArgs {
+  repo: string;        // "owner/repo" format — required for API
+  sha?: string;        // Override HEAD commit SHA
+  ref?: string;        // Override branch ref
+  jobId?: string;      // CI job ID for correlator
+}
+
+export interface GitHubSnapshot {
+  version: 0;
+  sha: string;
+  ref: string;
+  job: { id: string; correlator: string };
+  detector: { name: string; version: string; url: string };
+  scanned: string; // ISO 8601
+  manifests: Record<string, GitHubManifest>;
+}
+
+export interface GitHubManifest {
+  name: string;
+  file?: { source_location: string };
+  resolved: Record<string, GitHubResolvedDep>;
+}
+
+export interface GitHubResolvedDep {
+  package_url: string;
+  relationship: 'direct' | 'indirect';
+  scope: 'runtime' | 'development';
+  dependencies?: string[]; // PURLs of nested deps
+}

@@ -130,6 +130,22 @@ export function extractOrgAndName(gitUrl: string): { org: string; name: string }
   return { org: match[1], name: match[2] };
 }
 
+export async function getHeadSha(repoPath: string): Promise<string | null> {
+  try {
+    return await git(['rev-parse', 'HEAD'], repoPath);
+  } catch {
+    return null;
+  }
+}
+
+export async function getCurrentRef(repoPath: string): Promise<string | null> {
+  try {
+    return await git(['symbolic-ref', 'HEAD'], repoPath);
+  } catch {
+    return null;
+  }
+}
+
 export async function parseGitmodules(filePath: string): Promise<GitmoduleEntry[]> {
   let content: string;
   try {

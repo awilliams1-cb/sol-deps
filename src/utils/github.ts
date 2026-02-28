@@ -1,4 +1,5 @@
 import { Octokit } from '@octokit/rest';
+import type { GitHubSnapshot } from '../types.js';
 
 let octokitInstance: Octokit | null = null;
 
@@ -6,7 +7,7 @@ export function initOctokit(token?: string): void {
   octokitInstance = new Octokit(token ? { auth: token } : {});
 }
 
-function getOctokit(): Octokit {
+export function getOctokit(): Octokit {
   if (!octokitInstance) {
     octokitInstance = new Octokit();
   }
@@ -89,4 +90,16 @@ export async function resolveVersionTag(
   }
 
   return null;
+}
+
+export async function submitSnapshot(
+  owner: string,
+  repo: string,
+  snapshot: GitHubSnapshot,
+): Promise<void> {
+  const octokit = getOctokit();
+  await octokit.request(
+    'POST /repos/{owner}/{repo}/dependency-graph/snapshots',
+    { owner, repo, ...snapshot },
+  );
 }

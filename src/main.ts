@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { CliArgs, ParsedDependency, ResolvedDependency, Lockfile } from './types.js';
+import type { CliArgs, SubmitArgs, ParsedDependency, ResolvedDependency, Lockfile } from './types.js';
 import { parseFoundryDeps } from './parsers/foundry.js';
 import { parseOrphanedDeps } from './parsers/orphaned.js';
 import { parseNpmDeps } from './parsers/npm.js';
@@ -8,8 +8,9 @@ import { resolveAllTransitiveDeps } from './resolvers/transitive.js';
 import { resolveVersion } from './resolvers/version.js';
 import { computeChecksum } from './resolvers/checksum.js';
 import { generateToml } from './writers/toml.js';
-import { initOctokit } from './utils/github.js';
-import { describeTag } from './utils/git.js';
+import { buildSnapshot } from './writers/github.js';
+import { initOctokit, submitSnapshot } from './utils/github.js';
+import { describeTag, getHeadSha, getCurrentRef } from './utils/git.js';
 import { extractOrgAndName } from './utils/git.js';
 
 /**
@@ -50,7 +51,15 @@ function deduplicateDeps(deps: ParsedDependency[]): ParsedDependency[] {
   return Array.from(seen.values());
 }
 
-export async function generate(args: CliArgs): Promise<void> {
+/**
+ * Run the full dependency resolution pipeline (Steps 1-3.5).
+ * Returns resolved deps, all parsed deps, and project version.
+ */
+export async function resolveDeps(args: CliArgs): Promise<{
+  resolvedDeps: ResolvedDependency[];
+  allDeps: ParsedDependency[];
+  projectVersion: string;
+}> {
   const projectDir = path.resolve(args.projectDir);
 
   // Initialize GitHub API client
@@ -79,8 +88,6 @@ export async function generate(args: CliArgs): Promise<void> {
   const allDeps = deduplicateDeps([...directDeps, ...transitiveDeps]);
 
   // Step 2.5: Resolve unknown orgs by matching against known deps with the same dir name.
-  // e.g. "unknown/halmos-cheatcodes" can be resolved to "a16z/halmos-cheatcodes"
-  // if another instance of halmos-cheatcodes was already resolved via .gitmodules.
   const knownOrgByDirName = new Map<string, string>();
   for (const dep of allDeps) {
     if (!dep.name.startsWith('unknown/')) {
@@ -123,8 +130,6 @@ export async function generate(args: CliArgs): Promise<void> {
   }
 
   // Step 3.5: Resolve fallback versions for deps stuck at "0.0.0".
-  // If another instance of the same package has a real version and identical
-  // checksum, the content is the same so the version must be too.
   const versionByNameAndChecksum = new Map<string, string>();
   for (const resolved of resolvedDeps) {
     if (resolved.version !== '0.0.0') {
@@ -147,7 +152,26 @@ export async function generate(args: CliArgs): Promise<void> {
     }
   }
 
+  // Determine project version
+  let projectVersion = args.version;
+  if (!projectVersion) {
+    const tag = await describeTag(projectDir, undefined, true);
+    projectVersion = tag?.replace(/^v/, '') ?? '0.0.0';
+  }
+
+  return { resolvedDeps, allDeps, projectVersion };
+}
+
+export async function generate(args: CliArgs): Promise<void> {
+  const { resolvedDeps, allDeps, projectVersion } = await resolveDeps(args);
+  const projectDir = path.resolve(args.projectDir);
+
   // Step 4: Build nested dependency references
+  const versionMap = new Map<string, string>();
+  for (let i = 0; i < allDeps.length; i++) {
+    versionMap.set(path.resolve(allDeps[i].path), resolvedDeps[i].version);
+  }
+
   for (let i = 0; i < allDeps.length; i++) {
     const dep = allDeps[i];
     const resolved = resolvedDeps[i];
@@ -173,15 +197,7 @@ export async function generate(args: CliArgs): Promise<void> {
     resolved.nestedDependencies = nested;
   }
 
-  // Step 5: Determine project version
-  let projectVersion = args.version;
-  if (!projectVersion) {
-    // Try to read from git tags
-    const tag = await describeTag(projectDir, undefined, true);
-    projectVersion = tag?.replace(/^v/, '') ?? '0.0.0';
-  }
-
-  // Step 6: Generate and write lockfile
+  // Step 5-6: Generate and write lockfile
   const lockfile: Lockfile = {
     name: args.name,
     version: projectVersion,
@@ -199,4 +215,51 @@ export async function generate(args: CliArgs): Promise<void> {
   console.log(
     `  ${resolvedDeps.filter((d) => d.type === 'transitive').length} transitive dependencies`,
   );
+}
+
+export async function submit(args: SubmitArgs): Promise<void> {
+  const { resolvedDeps, allDeps, projectVersion } = await resolveDeps(args);
+  const projectDir = path.resolve(args.projectDir);
+
+  // Get git context (HEAD sha, current ref) from project dir
+  const sha = args.sha ?? await getHeadSha(projectDir);
+  if (!sha) {
+    throw new Error('Could not determine HEAD commit SHA. Use --sha to provide it manually.');
+  }
+
+  const ref = args.ref ?? await getCurrentRef(projectDir);
+  if (!ref) {
+    throw new Error('Could not determine current branch ref. Use --ref to provide it manually.');
+  }
+
+  // Build GitHub snapshot
+  const snapshot = buildSnapshot(resolvedDeps, allDeps, {
+    sha,
+    ref,
+    version: projectVersion,
+    jobId: args.jobId,
+  });
+
+  // Parse owner/repo from args.repo
+  const [owner, repo] = args.repo.split('/');
+  if (!owner || !repo) {
+    throw new Error('--repo must be in "owner/repo" format');
+  }
+
+  // POST snapshot via submitSnapshot()
+  await submitSnapshot(owner, repo, snapshot);
+  console.log(`\nSuccessfully submitted dependency snapshot to ${args.repo}`);
+
+  // Optionally also write contracts.lock
+  if (args.output) {
+    const lockfile: Lockfile = {
+      name: args.name,
+      version: projectVersion,
+      dependencies: resolvedDeps,
+    };
+    const toml = generateToml(lockfile);
+    const outputPath = path.resolve(args.output);
+    await writeFile(outputPath, toml, 'utf-8');
+    console.log(`Also generated ${outputPath}`);
+  }
 }

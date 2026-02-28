@@ -1,7 +1,7 @@
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
-import type { CliArgs } from './types.js';
-import { generate } from './main.js';
+import type { CliArgs, SubmitArgs } from './types.js';
+import { generate, submit } from './main.js';
 
 export async function run(argv: string[]): Promise<void> {
   const parsed = await yargs(hideBin(argv))
@@ -40,6 +40,57 @@ export async function run(argv: string[]): Promise<void> {
             type: 'string',
           }),
     )
+    .command(
+      'submit [projectDir]',
+      'Submit dependencies to GitHub Dependency Submission API',
+      (yargs) =>
+        yargs
+          .positional('projectDir', {
+            describe: 'Path to the Solidity project directory',
+            type: 'string',
+            default: '.',
+          })
+          .option('name', {
+            alias: 'n',
+            describe: 'Project name in org/name format',
+            type: 'string',
+            demandOption: true,
+          })
+          .option('repo', {
+            alias: 'r',
+            describe: 'GitHub repo in owner/repo format',
+            type: 'string',
+            demandOption: true,
+          })
+          .option('version', {
+            alias: 'v',
+            describe:
+              'Project version (auto-detects from git tags if omitted)',
+            type: 'string',
+          })
+          .option('output', {
+            alias: 'o',
+            describe: 'Also write a contracts.lock file',
+            type: 'string',
+          })
+          .option('github-token', {
+            describe:
+              'GitHub API token (required for submit; also reads GITHUB_TOKEN env var)',
+            type: 'string',
+          })
+          .option('sha', {
+            describe: 'Override HEAD commit SHA',
+            type: 'string',
+          })
+          .option('ref', {
+            describe: 'Override branch ref (e.g. refs/heads/main)',
+            type: 'string',
+          })
+          .option('job-id', {
+            describe: 'CI job ID for correlator',
+            type: 'string',
+          }),
+    )
     .demandCommand(1, 'You need to specify a command (e.g., generate)')
     .strict()
     .help()
@@ -59,5 +110,29 @@ export async function run(argv: string[]): Promise<void> {
     };
 
     await generate(args);
+  } else if (command === 'submit') {
+    const githubToken =
+      (parsed.githubToken as string | undefined) ??
+      process.env.GITHUB_TOKEN;
+
+    if (!githubToken) {
+      throw new Error(
+        'GitHub token is required for submit. Use --github-token or set GITHUB_TOKEN env var.',
+      );
+    }
+
+    const args: SubmitArgs = {
+      projectDir: parsed.projectDir as string,
+      name: parsed.name as string,
+      repo: parsed.repo as string,
+      version: parsed.version as string | undefined,
+      output: (parsed.output as string | undefined) ?? '',
+      githubToken,
+      sha: parsed.sha as string | undefined,
+      ref: parsed.ref as string | undefined,
+      jobId: parsed.jobId as string | undefined,
+    };
+
+    await submit(args);
   }
 }
