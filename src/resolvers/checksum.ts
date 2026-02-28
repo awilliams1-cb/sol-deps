@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import ignore, { type Ignore } from 'ignore';
-import * as tar from 'tar';
+import ssri from 'ssri';
 
 const EXCLUDED_DIRS = new Set(['lib', 'node_modules', '.git']);
 
@@ -86,66 +86,40 @@ async function collectFiles(
 }
 
 /**
- * Compute SHA-256 checksum of a dependency directory.
- * Creates a deterministic tarball and hashes it.
+ * Compute an SRI integrity hash for a dependency directory.
+ *
+ * Hashes file contents directly without a tar intermediary, ensuring
+ * reproducibility across platforms and tool versions. The algorithm:
+ *
+ * 1. Collect all files (respecting .gitignore, excluding lib/node_modules/.git)
+ * 2. Sort by relative path (lexicographic, forward-slash separated)
+ * 3. For each file, feed into the hash: relative path (UTF-8) + NUL byte + file contents
+ *
+ * Anyone with the same directory contents can reproduce the hash, making it
+ * a reliable content verification independent of the SHA-1 commit hash.
  */
 export async function computeChecksum(depDir: string): Promise<string> {
   const files: FileEntry[] = [];
   await collectFiles(depDir, depDir, [], files);
 
-  // Sort files by relative path for deterministic order
-  files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-
-  // Create tarball in memory
-  const hash = createHash('sha256');
-
-  // Use tar.create to build a deterministic tarball
-  const pack = new tar.Pack({
-    gzip: false,
-    portable: true,
+  // Sort by relative path using forward slashes for cross-platform determinism
+  files.sort((a, b) => {
+    const aNorm = a.relativePath.split(path.sep).join('/');
+    const bNorm = b.relativePath.split(path.sep).join('/');
+    return aNorm.localeCompare(bNorm);
   });
 
-  // Collect all data into a buffer for hashing
-  const chunks: Buffer[] = [];
+  const hash = createHash('sha512');
 
-  pack.on('data', (chunk: Buffer) => {
-    chunks.push(chunk);
-  });
-
-  const packDone = new Promise<void>((resolve, reject) => {
-    pack.on('end', resolve);
-    pack.on('error', reject);
-  });
-
-  // Add each file as a tar entry
   for (const file of files) {
+    const normalizedPath = file.relativePath.split(path.sep).join('/');
+    hash.update(normalizedPath, 'utf-8');
+    hash.update('\0');
     const content = await readFile(file.absolutePath);
-    const fileStat = await stat(file.absolutePath);
-
-    const header = new tar.Header({
-      path: file.relativePath,
-      size: content.length,
-      mode: fileStat.mode & 0o777,
-      mtime: new Date(0), // Normalize timestamp for determinism
-      type: 'File',
-      uid: 0,
-      gid: 0,
-      uname: '',
-      gname: '',
-    });
-
-    const readEntry = new tar.ReadEntry(header);
-    pack.add(readEntry);
-    readEntry.end(content);
+    hash.update(content);
   }
 
-  pack.end();
-  await packDone;
-
-  // Hash the tarball
-  for (const chunk of chunks) {
-    hash.update(chunk);
-  }
-
-  return `sha256-${hash.digest('hex')}`;
+  const digest = hash.digest('base64');
+  const integrity = ssri.parse(`sha512-${digest}`);
+  return integrity.toString();
 }

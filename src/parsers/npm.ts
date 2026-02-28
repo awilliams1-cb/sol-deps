@@ -14,6 +14,34 @@ interface PackageJson {
   } | string;
 }
 
+interface PackageLockJson {
+  packages?: Record<string, { integrity?: string }>;
+}
+
+/**
+ * Read integrity hashes from package-lock.json (lockfileVersion 2+).
+ * Returns a map of package name → integrity hash.
+ */
+async function readIntegrityHashes(
+  projectDir: string,
+): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+
+  const lockfile = await readJsonFile<PackageLockJson>(
+    path.join(projectDir, 'package-lock.json'),
+  );
+  if (!lockfile?.packages) return hashes;
+
+  for (const [pkgPath, entry] of Object.entries(lockfile.packages)) {
+    if (entry.integrity && pkgPath.startsWith('node_modules/')) {
+      const name = pkgPath.slice('node_modules/'.length);
+      hashes.set(name, entry.integrity);
+    }
+  }
+
+  return hashes;
+}
+
 export async function parseNpmDeps(
   projectDir: string,
 ): Promise<ParsedDependency[]> {
@@ -28,6 +56,8 @@ export async function parseNpmDeps(
     ...rootPkg.dependencies,
     ...rootPkg.devDependencies,
   };
+
+  const integrityHashes = await readIntegrityHashes(projectDir);
 
   for (const [pkgName, versionSpec] of Object.entries(allDeps)) {
     // Resolve path in node_modules (handles scoped packages like @openzeppelin/contracts)
@@ -64,6 +94,7 @@ export async function parseNpmDeps(
         type: 'npm',
         url: repoUrl,
         packageVersion: depPkg.version,
+        integrity: integrityHashes.get(pkgName),
       },
       isDirect: true,
       foundIn: 'package.json',

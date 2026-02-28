@@ -13,14 +13,13 @@ import { describeTag } from './utils/git.js';
 import { extractOrgAndName } from './utils/git.js';
 
 /**
- * Build a source URL in the format git+https://github.com/org/name
- * Per the spec: git+<git_url>/<organization>/<name>
- * Always uses the dependency's resolved name to construct the URL.
+ * Build a source URL for a dependency.
+ * Returns empty string for unknown deps to avoid generating invalid GitHub links.
  */
 function buildSourceUrl(dep: ParsedDependency): string {
-  // Use the dep name to construct a canonical source URL
-  // This ensures the source matches the dep name (e.g. for orphaned deps
-  // where package.json repo URL might point to a different repo)
+  if (dep.name.startsWith('unknown/')) {
+    return 'unknown';
+  }
   return `git+https://github.com/${dep.name}`;
 }
 
@@ -109,7 +108,8 @@ export async function generate(args: CliArgs): Promise<void> {
     }
     versionMap.set(path.resolve(dep.path), version);
 
-    const checksum = await computeChecksum(dep.path);
+    // Use npm integrity hash directly when available, otherwise compute from directory
+    const checksum = dep.source.integrity ?? await computeChecksum(dep.path);
     const source = buildSourceUrl(dep);
 
     resolvedDeps.push({
@@ -120,6 +120,31 @@ export async function generate(args: CliArgs): Promise<void> {
       type: dep.isDirect ? 'direct' : 'transitive',
       nestedDependencies: [],
     });
+  }
+
+  // Step 3.5: Resolve fallback versions for deps stuck at "0.0.0".
+  // If another instance of the same package has a real version and identical
+  // checksum, the content is the same so the version must be too.
+  const versionByNameAndChecksum = new Map<string, string>();
+  for (const resolved of resolvedDeps) {
+    if (resolved.version !== '0.0.0') {
+      versionByNameAndChecksum.set(
+        `${resolved.name}:${resolved.checksum}`,
+        resolved.version,
+      );
+    }
+  }
+  for (let i = 0; i < resolvedDeps.length; i++) {
+    const resolved = resolvedDeps[i];
+    if (resolved.version === '0.0.0') {
+      const known = versionByNameAndChecksum.get(
+        `${resolved.name}:${resolved.checksum}`,
+      );
+      if (known) {
+        resolved.version = known;
+        versionMap.set(path.resolve(allDeps[i].path), known);
+      }
+    }
   }
 
   // Step 4: Build nested dependency references

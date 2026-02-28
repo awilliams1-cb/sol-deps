@@ -66,7 +66,7 @@ describe('generate integration test', () => {
     expect(forgeStd!.source).toBe(
       'git+https://github.com/foundry-rs/forge-std',
     );
-    expect(forgeStd!.checksum).toMatch(/^sha256-[0-9a-f]{64}$/);
+    expect(forgeStd!.checksum).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
   });
 
   it('resolves openzeppelin-contracts with correct version', () => {
@@ -152,9 +152,9 @@ describe('generate integration test', () => {
     expect(transitiveForgeStd.length).toBeGreaterThan(0);
   });
 
-  it('all checksums follow sha256 format', () => {
+  it('all checksums follow SRI format', () => {
     for (const dep of parsed.dependency) {
-      expect(dep.checksum).toMatch(/^sha256-[0-9a-f]{64}$/);
+      expect(dep.checksum).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
     }
   });
 

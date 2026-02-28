@@ -10,6 +10,7 @@ export interface ParsedDependency {
     commitHash?: string;     // from foundry.lock, git submodule, or GitHub API
     tag?: string;            // version tag if available
     packageVersion?: string; // from package.json
+    integrity?: string;      // npm integrity hash from package-lock.json
   };
   isDirect: boolean;
   foundIn: 'foundry.lock' | 'gitmodules' | 'git-submodule' | 'package.json' | 'orphaned';
