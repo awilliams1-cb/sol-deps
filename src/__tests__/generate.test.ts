@@ -164,6 +164,13 @@ describe('generate integration test', () => {
     }
   });
 
+  it('no dependencies have unknown org', () => {
+    const unknowns = parsed.dependency.filter((d) =>
+      d.name.startsWith('unknown/'),
+    );
+    expect(unknowns).toHaveLength(0);
+  });
+
   it('halmos-cheatcodes has a pseudo-version under openzeppelin-contracts', () => {
     const oz = parsed.dependency.find(
       (d) =>

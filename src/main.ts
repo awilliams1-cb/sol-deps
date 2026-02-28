@@ -79,6 +79,24 @@ export async function generate(args: CliArgs): Promise<void> {
   // Deduplicate all deps
   const allDeps = deduplicateDeps([...directDeps, ...transitiveDeps]);
 
+  // Step 2.5: Resolve unknown orgs by matching against known deps with the same dir name.
+  // e.g. "unknown/halmos-cheatcodes" can be resolved to "a16z/halmos-cheatcodes"
+  // if another instance of halmos-cheatcodes was already resolved via .gitmodules.
+  const knownOrgByDirName = new Map<string, string>();
+  for (const dep of allDeps) {
+    if (!dep.name.startsWith('unknown/')) {
+      knownOrgByDirName.set(dep.dirName, dep.name);
+    }
+  }
+  for (const dep of allDeps) {
+    if (dep.name.startsWith('unknown/')) {
+      const known = knownOrgByDirName.get(dep.dirName);
+      if (known) {
+        dep.name = known;
+      }
+    }
+  }
+
   // Step 3: Resolve versions and checksums for all deps
   console.log('Resolving versions and computing checksums...');
   const resolvedDeps: ResolvedDependency[] = [];

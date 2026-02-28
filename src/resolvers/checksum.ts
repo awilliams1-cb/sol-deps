@@ -3,9 +3,13 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import ignore, { type Ignore } from 'ignore';
 import * as tar from 'tar';
-import { PassThrough } from 'node:stream';
 
 const EXCLUDED_DIRS = new Set(['lib', 'node_modules', '.git']);
+
+interface IgnoreEntry {
+  ig: Ignore;
+  baseDir: string;
+}
 
 /**
  * Load .gitignore rules for a directory if one exists.
@@ -22,6 +26,19 @@ async function loadGitignore(dirPath: string): Promise<Ignore | null> {
   }
 }
 
+/**
+ * Check whether a path is ignored by any .gitignore in the ancestor chain.
+ * Each .gitignore's rules are tested against paths relative to its own directory.
+ */
+function isIgnored(fullPath: string, isDir: boolean, ignoreStack: IgnoreEntry[]): boolean {
+  for (const { ig, baseDir } of ignoreStack) {
+    const rel = path.relative(baseDir, fullPath);
+    const testPath = isDir ? rel + '/' : rel;
+    if (ig.ignores(testPath)) return true;
+  }
+  return false;
+}
+
 interface FileEntry {
   relativePath: string;
   absolutePath: string;
@@ -30,20 +47,21 @@ interface FileEntry {
 /**
  * Recursively collect all files in a directory, respecting .gitignore rules.
  * Excludes lib/, node_modules/, and .git/ directories.
+ *
+ * Each .gitignore is scoped to its own directory — rules are tested against
+ * paths relative to the directory containing that .gitignore, matching git behavior.
  */
 async function collectFiles(
   rootDir: string,
   currentDir: string,
-  parentIgnore: Ignore | null,
+  ignoreStack: IgnoreEntry[],
   files: FileEntry[],
 ): Promise<void> {
-  // Load .gitignore for current directory and merge with parent
+  // Load .gitignore for current directory and push onto the stack
   const localIgnore = await loadGitignore(currentDir);
-  const currentIgnore = localIgnore
-    ? parentIgnore
-      ? ignore().add(parentIgnore as any).add(localIgnore as any)
-      : localIgnore
-    : parentIgnore;
+  const stack = localIgnore
+    ? [...ignoreStack, { ig: localIgnore, baseDir: currentDir }]
+    : ignoreStack;
 
   const entries = await readdir(currentDir, { withFileTypes: true });
 
@@ -55,16 +73,12 @@ async function collectFiles(
     const relativePath = path.relative(rootDir, fullPath);
 
     if (entry.isDirectory()) {
-      // Skip excluded directories
       if (EXCLUDED_DIRS.has(entry.name)) continue;
+      if (isIgnored(fullPath, true, stack)) continue;
 
-      // Check gitignore
-      if (currentIgnore && currentIgnore.ignores(relativePath + '/')) continue;
-
-      await collectFiles(rootDir, fullPath, currentIgnore, files);
+      await collectFiles(rootDir, fullPath, stack, files);
     } else if (entry.isFile()) {
-      // Check gitignore
-      if (currentIgnore && currentIgnore.ignores(relativePath)) continue;
+      if (isIgnored(fullPath, false, stack)) continue;
 
       files.push({ relativePath, absolutePath: fullPath });
     }
@@ -77,7 +91,7 @@ async function collectFiles(
  */
 export async function computeChecksum(depDir: string): Promise<string> {
   const files: FileEntry[] = [];
-  await collectFiles(depDir, depDir, null, files);
+  await collectFiles(depDir, depDir, [], files);
 
   // Sort files by relative path for deterministic order
   files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
