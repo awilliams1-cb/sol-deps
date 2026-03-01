@@ -13,6 +13,8 @@ const DETECTOR_URL = 'https://github.com/alexiswilliams/sol-deps';
  * Convert a resolved dependency into a Package URL (PURL).
  * - Git/orphaned deps: pkg:github/org/repo@version
  * - NPM deps: pkg:npm/name@version (scoped: pkg:npm/%40scope/name@version)
+ * - Soldeer deps with GitHub org: pkg:github/org/repo@version
+ * - Soldeer registry-only deps: pkg:generic/name@version
  */
 function toPurl(dep: ResolvedDependency, parsed: ParsedDependency): string {
   if (parsed.source.type === 'npm') {
@@ -22,7 +24,11 @@ function toPurl(dep: ResolvedDependency, parsed: ParsedDependency): string {
       : dep.name;
     return `pkg:npm/${name}@${dep.version}`;
   }
-  // GitHub PURL for git and orphaned deps
+  if (parsed.source.type === 'soldeer' && !dep.name.includes('/')) {
+    // Soldeer registry dep without a resolved GitHub org
+    return `pkg:generic/${dep.name}@${dep.version}`;
+  }
+  // GitHub PURL for git, orphaned, and Soldeer deps with resolved org
   return `pkg:github/${dep.name}@${dep.version}`;
 }
 

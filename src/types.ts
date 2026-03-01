@@ -1,4 +1,4 @@
-export type SourceType = 'git' | 'npm' | 'orphaned';
+export type SourceType = 'git' | 'npm' | 'orphaned' | 'soldeer';
 
 export interface ParsedDependency {
   name: string;              // org/name format
@@ -13,7 +13,7 @@ export interface ParsedDependency {
     integrity?: string;      // npm integrity hash from package-lock.json
   };
   isDirect: boolean;
-  foundIn: 'foundry.lock' | 'gitmodules' | 'git-submodule' | 'package.json' | 'orphaned';
+  foundIn: 'foundry.lock' | 'gitmodules' | 'git-submodule' | 'package.json' | 'orphaned' | 'soldeer';
 }
 
 export interface ResolvedDependency {

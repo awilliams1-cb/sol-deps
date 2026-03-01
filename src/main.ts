@@ -4,6 +4,7 @@ import type { CliArgs, SubmitArgs, ParsedDependency, ResolvedDependency, Lockfil
 import { parseFoundryDeps } from './parsers/foundry.js';
 import { parseOrphanedDeps } from './parsers/orphaned.js';
 import { parseNpmDeps } from './parsers/npm.js';
+import { parseSoldeerDeps } from './parsers/soldeer.js';
 import { resolveAllTransitiveDeps } from './resolvers/transitive.js';
 import { resolveVersion } from './resolvers/version.js';
 import { computeChecksum } from './resolvers/checksum.js';
@@ -20,6 +21,10 @@ import { extractOrgAndName } from './utils/git.js';
 function buildSourceUrl(dep: ParsedDependency): string {
   if (dep.name.startsWith('unknown/')) {
     return 'unknown';
+  }
+  if (dep.source.type === 'soldeer' && !dep.name.includes('/')) {
+    // Registry-only Soldeer dep without a resolved GitHub org
+    return `https://soldeer.xyz`;
   }
   return `git+https://github.com/${dep.name}`;
 }
@@ -71,13 +76,22 @@ export async function resolveDeps(args: CliArgs): Promise<{
   const { deps: foundryDeps, claimedDirs } = await parseFoundryDeps(projectDir);
   console.log(`  Found ${foundryDeps.length} Foundry dependencies`);
 
+  const { deps: soldeerDeps, claimedDirs: soldeerClaimedDirs } =
+    await parseSoldeerDeps(projectDir);
+  console.log(`  Found ${soldeerDeps.length} Soldeer dependencies`);
+
+  // Merge claimed dirs so orphaned parser skips both Foundry and Soldeer dirs
+  for (const dir of soldeerClaimedDirs) {
+    claimedDirs.add(dir);
+  }
+
   const orphanedDeps = await parseOrphanedDeps(projectDir, claimedDirs);
   console.log(`  Found ${orphanedDeps.length} orphaned dependencies`);
 
   const npmDeps = await parseNpmDeps(projectDir);
   console.log(`  Found ${npmDeps.length} NPM dependencies`);
 
-  const directDeps = [...foundryDeps, ...orphanedDeps, ...npmDeps];
+  const directDeps = [...foundryDeps, ...soldeerDeps, ...orphanedDeps, ...npmDeps];
 
   // Step 2: Resolve transitive dependencies
   console.log('Resolving transitive dependencies...');

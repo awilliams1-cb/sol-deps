@@ -133,6 +133,8 @@ export async function resolveVersion(
       return resolveOrphanedVersion(dep);
     case 'npm':
       return { version: resolveNpmVersion(dep) };
+    case 'soldeer':
+      return { version: dep.source.packageVersion ?? '0.0.0', commitHash: dep.source.commitHash };
     default:
       return { version: '0.0.0' };
   }
