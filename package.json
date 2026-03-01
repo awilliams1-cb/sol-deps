@@ -12,6 +12,7 @@
     "test": "node --experimental-vm-modules node_modules/.bin/jest"
   },
   "dependencies": {
+    "@anthropic-ai/claude-code": "^2.1.63",
     "@octokit/rest": "^21.1.1",
     "glob": "^11.0.1",
     "ignore": "^7.0.3",
