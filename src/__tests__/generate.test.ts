@@ -15,6 +15,8 @@ interface TomlDep {
   source: string;
   checksum: string;
   type: string;
+  install_path: string;
+  commit_hash?: string;
   nested_dependencies?: string[];
 }
 

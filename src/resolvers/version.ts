@@ -78,6 +78,8 @@ export async function resolveGitVersion(
 /**
  * Resolve version for an orphaned dependency.
  * Uses GitHub API to find the commit hash for the package version tag.
+ * When a commit hash is available from submodule status, verifies it matches
+ * the tagged version — if not, produces a pseudo-version.
  */
 export async function resolveOrphanedVersion(
   dep: ParsedDependency,
@@ -98,6 +100,14 @@ export async function resolveOrphanedVersion(
           pkgVersion,
         );
         if (result) {
+          // If we have an on-disk commit hash, verify it matches the resolved tag
+          if (dep.source.commitHash && dep.source.commitHash !== result.commitHash) {
+            // Content is at a different commit than the tagged version → pseudo-version
+            return {
+              version: `${stripVPrefix(result.tag)}-0-${dep.source.commitHash}`,
+              commitHash: dep.source.commitHash,
+            };
+          }
           return {
             version: stripVPrefix(result.tag),
             commitHash: result.commitHash,
@@ -107,6 +117,14 @@ export async function resolveOrphanedVersion(
         // GitHub API failed, fall back
       }
     }
+  }
+
+  // Fall back: if we have a commit hash but no tag resolution, use pseudo-version
+  if (dep.source.commitHash) {
+    return {
+      version: `${pkgVersion}-0-${dep.source.commitHash}`,
+      commitHash: dep.source.commitHash,
+    };
   }
 
   // Fall back to package.json version as-is

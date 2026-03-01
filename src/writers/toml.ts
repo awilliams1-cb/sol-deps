@@ -31,6 +31,10 @@ export function generateToml(lockfile: Lockfile): string {
     lines.push(`source = "${escapeTomlString(dep.source)}"`);
     lines.push(`checksum = "${escapeTomlString(dep.checksum)}"`);
     lines.push(`type = "${dep.type}"`);
+    lines.push(`install_path = "${escapeTomlString(dep.installPath)}"`);
+    if (dep.commitHash) {
+      lines.push(`commit_hash = "${escapeTomlString(dep.commitHash)}"`);
+    }
 
     if (dep.nestedDependencies.length > 0) {
       lines.push('nested_dependencies = [');

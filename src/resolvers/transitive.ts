@@ -162,6 +162,9 @@ async function resolveLibDeps(
         path.join(depPath, 'package.json'),
       );
 
+      const subPath = `lib/${dirName}`;
+      const status = statusByPath.get(subPath);
+
       const dep: ParsedDependency = {
         name,
         dirName,
@@ -170,6 +173,7 @@ async function resolveLibDeps(
           type: 'orphaned',
           url: repoUrl,
           packageVersion: pkg?.version,
+          commitHash: status?.commitHash,
         },
         isDirect: false,
         foundIn: 'orphaned',

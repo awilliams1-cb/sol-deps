@@ -139,6 +139,8 @@ export async function resolveDeps(args: CliArgs): Promise<{
       source,
       checksum,
       type: dep.isDirect ? 'direct' : 'transitive',
+      installPath: path.relative(projectDir, dep.path),
+      commitHash: dep.source.commitHash,
       nestedDependencies: [],
     });
   }

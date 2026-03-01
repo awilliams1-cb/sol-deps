@@ -21,6 +21,7 @@ function makeResolvedDep(overrides: Partial<ResolvedDependency> = {}): ResolvedD
     source: 'git+https://github.com/org/repo',
     checksum: 'sha512-abc123',
     type: 'direct',
+    installPath: 'lib/repo',
     nestedDependencies: [],
     ...overrides,
   };
