@@ -8,7 +8,7 @@ export interface VerifiedContract {
   contractName: string;
   compilerVersion: string;
   sources: Record<string, { content: string }>;
-  deployTimestamp: number;
+  deployTimestamp?: number;
 }
 
 interface EtherscanApiResponse {
@@ -208,7 +208,7 @@ export async function fetchContract(
 ): Promise<VerifiedContract> {
   const [source, deployTimestamp] = await Promise.all([
     fetchVerifiedSource(address, chainId, apiKey),
-    fetchDeployTimestamp(address, chainId, apiKey),
+    fetchDeployTimestamp(address, chainId, apiKey).catch(() => undefined),
   ]);
 
   return {

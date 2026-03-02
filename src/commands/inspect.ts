@@ -108,10 +108,15 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
 
   // Step 1: Fetch verified source
   const contract = await fetchContract(address, chainId, etherscanKey);
-  const deployDate = new Date(contract.deployTimestamp * 1000).toISOString();
-
   console.log(`  Contract: ${contract.contractName} (compiler ${contract.compilerVersion})`);
-  console.log(`  Deploy time: ${deployDate}`);
+  // Use Infinity when deploy timestamp is unavailable so all commits pass the filter
+  const deployTimestamp = contract.deployTimestamp ?? Infinity;
+
+  if (contract.deployTimestamp) {
+    console.log(`  Deploy time: ${new Date(contract.deployTimestamp * 1000).toISOString()}`);
+  } else {
+    console.log('  Deploy time: unknown (creation tx not available for this chain)');
+  }
 
   // Step 2: Parse sources
   const parsed = parseVerifiedSources(contract.sources, contract.contractName);
@@ -162,7 +167,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
           let rootVersion = await resolveVersionFromObjectHashes(
             rootRepoDir,
             rootObjectHashes,
-            contract.deployTimestamp,
+            deployTimestamp,
             (msg) => console.log(msg),
           );
 
@@ -172,7 +177,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
             const tagScanResult = await resolveVersionByTagScan(
               rootRepoDir,
               rootObjectHashes,
-              contract.deployTimestamp,
+              deployTimestamp,
               (msg) => console.log(msg),
             );
             if (tagScanResult) {
@@ -278,7 +283,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
       const versionResult = await resolveVersionFromObjectHashes(
         repoDir,
         objectHashes,
-        contract.deployTimestamp,
+        deployTimestamp,
         (msg) => console.log(msg),
       );
 
