@@ -18,7 +18,6 @@ interface TomlLockfile {
   version: string;
   root_source?: string;
   root_commit_hash?: string;
-  root_tag?: string;
   dependency: TomlDep[];
 }
 
@@ -56,7 +55,6 @@ export async function readLockfile(lockfilePath: string): Promise<Lockfile> {
     lockfile.root = {
       source: parsed.root_source,
       commitHash: parsed.root_commit_hash,
-      tag: parsed.root_tag,
     };
   }
 

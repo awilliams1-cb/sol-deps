@@ -27,9 +27,8 @@ export async function install(args: InstallArgs): Promise<void> {
   const lockfile = await readLockfile(lockfilePath);
 
   if (lockfile.root) {
-    const tag = lockfile.root.tag ? ` @ ${lockfile.root.tag}` : '';
     const hash = lockfile.root.commitHash ? ` (${lockfile.root.commitHash.slice(0, 12)})` : '';
-    console.log(`Root: ${lockfile.name}${tag}${hash}`);
+    console.log(`Root: ${lockfile.name} @ ${lockfile.version}${hash}`);
   }
 
   console.log(`Installing ${lockfile.dependencies.length} dependencies from ${lockfilePath}...`);

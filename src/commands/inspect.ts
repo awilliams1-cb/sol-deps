@@ -8,7 +8,7 @@ import { identifyRepo } from '../resolvers/repo-identifier.js';
 import type { ClaudeAgentClient } from '../utils/claude-agent.js';
 import { gitObjectHash, normalizeSourceContent } from '../utils/git-object-hash.js';
 import { ensureRepoClone } from '../utils/repo-cache.js';
-import { resolveVersionFromObjectHashes } from '../resolvers/object-hash-version.js';
+import { resolveVersionFromObjectHashes, resolveVersionByTagScan } from '../resolvers/object-hash-version.js';
 import { generateToml } from '../writers/toml.js';
 import { initOctokit } from '../utils/github.js';
 import type { DependencyGroup } from '../parsers/verified-source.js';
@@ -136,6 +136,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
   // Identify root project
   let rootInfo: Lockfile['root'] | undefined;
   let rootName = nameOverride ?? contract.contractName;
+  let rootVersionStr = '0.0.0';
 
   if (parsed.projectFiles.size > 0) {
     console.log('\n  Identifying root project...');
@@ -157,19 +158,34 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
             rootObjectHashes.set(relativePath, hash);
           }
 
-          const rootVersion = await resolveVersionFromObjectHashes(
+          // Try boundary-commit intersection first
+          let rootVersion = await resolveVersionFromObjectHashes(
             rootRepoDir,
             rootObjectHashes,
             contract.deployTimestamp,
             (msg) => console.log(msg),
           );
 
+          // If no tagged version found, fall back to tag tree scanning
+          if (!rootVersion?.tag) {
+            console.log('    No tagged version from boundary commits, scanning release tags...');
+            const tagScanResult = await resolveVersionByTagScan(
+              rootRepoDir,
+              rootObjectHashes,
+              contract.deployTimestamp,
+              (msg) => console.log(msg),
+            );
+            if (tagScanResult) {
+              rootVersion = tagScanResult;
+            }
+          }
+
           if (rootVersion) {
             rootInfo = {
               source: `git+https://github.com/${rootRepo.owner}/${rootRepo.repo}.git`,
               commitHash: rootVersion.commitHash,
-              tag: rootVersion.tag,
             };
+            rootVersionStr = rootVersion.version;
             console.log(`    Root version: ${rootVersion.version} (${rootVersion.commitHash.slice(0, 12)})`);
           } else {
             rootInfo = {
@@ -197,7 +213,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
     console.log('\n  No dependencies found.');
     const lockfile: Lockfile = {
       name: rootName,
-      version: '0.0.0',
+      version: rootVersionStr,
       root: rootInfo,
       dependencies: [],
     };
@@ -297,7 +313,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
   // Step 5: Build and write lockfile
   const lockfile: Lockfile = {
     name: rootName,
-    version: rootInfo?.tag ?? '0.0.0',
+    version: rootVersionStr,
     root: rootInfo,
     dependencies,
   };

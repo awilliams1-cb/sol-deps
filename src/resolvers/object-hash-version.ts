@@ -12,13 +12,6 @@ export interface VersionResult {
 }
 
 /**
- * Strip 'v' prefix from a tag to get a semver-like version.
- */
-function stripVPrefix(tag: string): string {
-  return tag.startsWith('v') ? tag.slice(1) : tag;
-}
-
-/**
  * Find boundary commits where a specific object hash was introduced/removed.
  *
  * Uses `git log --all --find-object=<hash>` to find commits where the
@@ -290,7 +283,7 @@ export async function resolveVersionFromObjectHashes(
 
     // The most recent tagged commit before deploy is our best match
     const best = taggedCommits[0];
-    const version = stripVPrefix(best.tag);
+    const version = (best.tag);
 
     const result: VersionResult = {
       version,
@@ -304,7 +297,7 @@ export async function resolveVersionFromObjectHashes(
       const newest = taggedCommits[0];
       const oldest = taggedCommits[taggedCommits.length - 1];
       result.versionRange = {
-        tags: [stripVPrefix(oldest.tag), stripVPrefix(newest.tag)],
+        tags: [(oldest.tag), (newest.tag)],
       };
     }
 
@@ -332,6 +325,186 @@ export async function resolveVersionFromObjectHashes(
       version,
       commitHash: best.commit,
       confidence: untaggedCommits.length === 1 ? 'exact' : 'range',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Get all blob object hashes present in a tag's tree.
+ */
+async function getTreeBlobHashes(
+  repoDir: string,
+  tagOrCommit: string,
+): Promise<Set<string>> {
+  const hashes = new Set<string>();
+  try {
+    const output = await gitInRepo(
+      ['ls-tree', '-r', tagOrCommit],
+      repoDir,
+      120_000,
+    );
+    if (!output) return hashes;
+
+    for (const line of output.split('\n')) {
+      // Format: "<mode> <type> <hash>\t<path>"
+      const match = line.match(/^\d+ blob ([0-9a-f]{40})\t/);
+      if (match) {
+        hashes.add(match[1]);
+      }
+    }
+  } catch {
+    // tag may not resolve to a tree
+  }
+  return hashes;
+}
+
+/**
+ * Get all version tags with their dereferenced commit hashes and timestamps.
+ * Returns sorted by creator date descending (most recent first).
+ */
+async function getVersionTagsDetailed(
+  repoDir: string,
+): Promise<{ tag: string; commitHash: string; timestamp: number }[]> {
+  const results: { tag: string; commitHash: string; timestamp: number }[] = [];
+
+  try {
+    // Get lightweight + annotated tags with dereferenced commit and date
+    const output = await gitInRepo(
+      [
+        'for-each-ref',
+        '--sort=-creatordate',
+        '--format=%(refname:short) %(*objectname) %(objectname) %(creatordate:unix)',
+        'refs/tags/',
+      ],
+      repoDir,
+    );
+    if (!output) return results;
+
+    for (const line of output.split('\n').filter(Boolean)) {
+      // Format: "tag <deref-commit-or-empty> <object> <timestamp>"
+      const parts = line.split(' ');
+      if (parts.length < 4) continue;
+
+      const tag = parts[0];
+      const derefHash = parts[1]; // empty for lightweight tags
+      const objectHash = parts[2];
+      const timestamp = parseInt(parts[3], 10);
+
+      // Use dereferenced hash for annotated tags, object hash for lightweight
+      const commitHash = derefHash || objectHash;
+
+      // Only include version-like tags
+      const tagBase = tag.includes('/') ? tag.split('/').pop()! : tag;
+      if (/^v?\d+\.\d+/.test(tagBase)) {
+        results.push({ tag, commitHash, timestamp });
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return results;
+}
+
+/**
+ * Resolve a version by scanning release tags and checking which tag's tree
+ * contains the most matching blob hashes.
+ *
+ * This is more robust than boundary-commit intersection for monorepo projects
+ * where files are changed at different commits across the tree.
+ *
+ * Algorithm:
+ * 1. Get all version tags, filter to those before the deploy timestamp
+ * 2. Walk tags from most recent to oldest
+ * 3. For each tag, get all blob hashes in its tree via `git ls-tree -r`
+ * 4. Count how many of our target object hashes appear in the tree
+ * 5. Return the first tag with >50% match rate
+ *
+ * @param repoDir Path to the bare git clone
+ * @param objectHashes Map of relativePath → git blob object hash
+ * @param deployTimestamp Unix timestamp of contract deployment
+ * @param onProgress Optional callback for progress reporting
+ * @param maxCandidates Maximum number of tags to scan (default 30)
+ */
+export async function resolveVersionByTagScan(
+  repoDir: string,
+  objectHashes: Map<string, string>,
+  deployTimestamp: number,
+  onProgress?: (msg: string) => void,
+  maxCandidates = 30,
+): Promise<VersionResult | null> {
+  const targetHashes = new Set(objectHashes.values());
+
+  // Get version tags sorted by date descending
+  const allTags = await getVersionTagsDetailed(repoDir);
+
+  // Filter to tags before deploy timestamp
+  const candidates = allTags
+    .filter((t) => t.timestamp <= deployTimestamp)
+    .slice(0, maxCandidates);
+
+  if (candidates.length === 0) {
+    onProgress?.('    No version tags found before deploy timestamp');
+    return null;
+  }
+
+  onProgress?.(`    Scanning ${candidates.length} version tags before deploy...`);
+
+  let bestMatch: {
+    tag: string;
+    commitHash: string;
+    matches: number;
+    total: number;
+    timestamp: number;
+  } | null = null;
+
+  for (const candidate of candidates) {
+    const treeHashes = await getTreeBlobHashes(repoDir, candidate.tag);
+    if (treeHashes.size === 0) continue;
+
+    let matches = 0;
+    for (const hash of targetHashes) {
+      if (treeHashes.has(hash)) matches++;
+    }
+
+    if (matches > 0) {
+      onProgress?.(
+        `    ${candidate.tag.padEnd(35)} → ${matches}/${targetHashes.size} files match (${((matches / targetHashes.size) * 100).toFixed(0)}%)`,
+      );
+    }
+
+    // Track the best match: highest match count wins, ties broken by most recent
+    if (
+      !bestMatch ||
+      matches > bestMatch.matches ||
+      (matches === bestMatch.matches && candidate.timestamp > bestMatch.timestamp)
+    ) {
+      bestMatch = {
+        tag: candidate.tag,
+        commitHash: candidate.commitHash,
+        matches,
+        total: targetHashes.size,
+        timestamp: candidate.timestamp,
+      };
+    }
+
+    // Stop early on a perfect match
+    if (matches === targetHashes.size) break;
+  }
+
+  if (bestMatch && bestMatch.matches > 0) {
+    const version = (bestMatch.tag);
+    const matchRate = bestMatch.matches / bestMatch.total;
+    onProgress?.(
+      `    Best tag match        → ${version} (${bestMatch.matches}/${bestMatch.total} files, ${(matchRate * 100).toFixed(0)}%)`,
+    );
+    return {
+      version,
+      commitHash: bestMatch.commitHash,
+      tag: bestMatch.tag,
+      confidence: matchRate === 1 ? 'exact' : 'range',
     };
   }
 

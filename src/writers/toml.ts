@@ -28,9 +28,6 @@ export function generateToml(lockfile: Lockfile): string {
     if (lockfile.root.commitHash) {
       lines.push(`root_commit_hash = "${escapeTomlString(lockfile.root.commitHash)}"`);
     }
-    if (lockfile.root.tag) {
-      lines.push(`root_tag = "${escapeTomlString(lockfile.root.tag)}"`);
-    }
   }
 
   // Dependencies

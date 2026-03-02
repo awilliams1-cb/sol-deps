@@ -171,7 +171,7 @@ export async function resolveDeps(args: CliArgs): Promise<{
   let projectVersion = args.version;
   if (!projectVersion) {
     const tag = await describeTag(projectDir, undefined, true);
-    projectVersion = tag?.replace(/^v/, '') ?? '0.0.0';
+    projectVersion = tag ?? '0.0.0';
   }
 
   return { resolvedDeps, allDeps, projectVersion };
@@ -219,11 +219,9 @@ export async function generate(args: CliArgs): Promise<void> {
     const orgAndName = extractOrgAndName(remoteUrl);
     if (orgAndName) {
       const headSha = await getHeadSha(projectDir);
-      const exactTag = await describeTag(projectDir, undefined, true);
       root = {
         source: `git+https://github.com/${orgAndName.org}/${orgAndName.name}.git`,
         commitHash: headSha ?? undefined,
-        tag: exactTag ?? undefined,
       };
     }
   }
@@ -288,11 +286,9 @@ export async function submit(args: SubmitArgs): Promise<void> {
     let root: Lockfile['root'] | undefined;
     const [rootOwner, rootRepo] = args.repo.split('/');
     if (rootOwner && rootRepo) {
-      const exactTag = await describeTag(projectDir, undefined, true);
       root = {
         source: `git+https://github.com/${rootOwner}/${rootRepo}.git`,
         commitHash: sha,
-        tag: exactTag ?? undefined,
       };
     }
 
