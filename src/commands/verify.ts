@@ -46,6 +46,11 @@ export async function verify(args: VerifyArgs): Promise<VerifyResult> {
       continue;
     }
 
+    if (!dep.checksum) {
+      console.log(`  SKIP     ${dep.name}@${dep.version} (no checksum)`);
+      continue;
+    }
+
     const actual = await computeChecksum(depDir);
     if (actual === dep.checksum) {
       result.matched++;

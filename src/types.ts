@@ -20,7 +20,7 @@ export interface ResolvedDependency {
   name: string;
   version: string;
   source: string;            // git+https://... format
-  checksum: string;          // sha512-... (SRI format)
+  checksum?: string;         // sha512-... (SRI format)
   type: 'direct' | 'transitive';
   installPath: string;       // relative path from project root (e.g., "lib/forge-std")
   commitHash?: string;       // full 40-char git commit SHA when known

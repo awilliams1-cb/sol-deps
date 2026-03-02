@@ -1,6 +1,4 @@
 import { writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
-import ssri from 'ssri';
 import type { Lockfile, ResolvedDependency } from '../types.js';
 import { fetchContract } from '../utils/etherscan.js';
 import { parseVerifiedSources } from '../parsers/verified-source.js';
@@ -42,26 +40,6 @@ const CHAIN_NAMES: Record<number, string> = {
   534352: 'Scroll',
   7777777: 'Zora',
 };
-
-/**
- * Compute a content checksum for a dependency group's files.
- * Uses the same SRI SHA-512 format as the existing checksum resolver.
- */
-function computeGroupChecksum(files: Map<string, string>): string {
-  const hash = createHash('sha512');
-  const sortedPaths = Array.from(files.keys()).sort();
-
-  for (const filePath of sortedPaths) {
-    const content = files.get(filePath)!;
-    hash.update(filePath, 'utf-8');
-    hash.update('\0');
-    hash.update(content, 'utf-8');
-  }
-
-  const digest = hash.digest('base64');
-  const integrity = ssri.parse(`sha512-${digest}`);
-  return integrity.toString();
-}
 
 /**
  * Normalize a dependency prefix to a name suitable for the lockfile.
@@ -252,14 +230,36 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
     }
   }
 
-  // Step 4: Resolve versions via git object hashes
-  console.log('\n  Resolving versions via git object hashes...');
+  // Step 4: Resolve versions
+  console.log('\n  Resolving versions...');
 
   const dependencies: ResolvedDependency[] = [];
   let resolved = 0;
   let unresolved = 0;
 
   for (const { group, repo } of identifiedDeps) {
+    // npm-sourced deps: use version from path directly, no git resolution needed
+    if (group.npmVersion) {
+      const name = repo ? depName(group.prefix, repo) : group.prefix;
+      const source = `npm:${group.prefix}`;
+
+      console.log(`    ${name}@${group.npmVersion} (npm)`);
+
+      dependencies.push({
+        name,
+        version: group.npmVersion,
+        source,
+        type: 'direct',
+        installPath: group.prefix.startsWith('lib/')
+          ? group.prefix
+          : `lib/${group.prefix}`,
+        nestedDependencies: [],
+      });
+      resolved++;
+      continue;
+    }
+
+    // git-sourced deps: resolve via object hashes
     if (!repo) {
       unresolved++;
       continue;
@@ -288,14 +288,12 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
       );
 
       if (versionResult) {
-        const checksum = computeGroupChecksum(group.files);
         const name = depName(group.prefix, repo);
 
         dependencies.push({
           name,
           version: versionResult.version,
           source: `git+https://github.com/${repo.owner}/${repo.repo}.git`,
-          checksum,
           type: 'direct',
           installPath: group.prefix.startsWith('lib/')
             ? group.prefix

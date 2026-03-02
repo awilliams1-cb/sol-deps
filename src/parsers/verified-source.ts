@@ -1,6 +1,7 @@
 export interface DependencyGroup {
   prefix: string;                    // e.g., "@openzeppelin/contracts", "lib/solady"
   files: Map<string, string>;       // relative path within dep → file content
+  npmVersion?: string;               // version extracted from npm path (e.g., "5.4.0")
 }
 
 export interface ParsedSources {
@@ -113,19 +114,26 @@ export function detectAndSplitFlattened(
  * - lib/<name>/... → "lib/<name>"
  * - <name>/... where <name> is a known dep → "<name>"
  */
-function extractDependencyPrefix(filePath: string): { prefix: string; relativePath: string } | null {
+function extractDependencyPrefix(filePath: string): { prefix: string; relativePath: string; npmVersion?: string } | null {
   // Strip leading ./ or /
   const normalized = filePath.replace(/^\.\//, '').replace(/^\//, '');
   const parts = normalized.split('/');
 
-  // node_modules/@scope/package/...
-  if (parts[0] === 'node_modules') {
+  // node_modules/@scope/package/... or npm/@scope/package@version/...
+  if (parts[0] === 'node_modules' || parts[0] === 'npm') {
     if (parts[1]?.startsWith('@') && parts.length >= 4) {
-      const prefix = `${parts[1]}/${parts[2]}`;
-      return { prefix, relativePath: parts.slice(3).join('/') };
+      // Extract version suffix if present (e.g., "contracts@5.4.0" → version "5.4.0")
+      const versionMatch = parts[2].match(/@([^/]+)$/);
+      const npmVersion = versionMatch ? versionMatch[1] : undefined;
+      const pkgName = parts[2].replace(/@[^/]+$/, '');
+      const prefix = `${parts[1]}/${pkgName}`;
+      return { prefix, relativePath: parts.slice(3).join('/'), npmVersion };
     }
     if (parts.length >= 3) {
-      return { prefix: parts[1], relativePath: parts.slice(2).join('/') };
+      const versionMatch = parts[1].match(/@([^/]+)$/);
+      const npmVersion = versionMatch ? versionMatch[1] : undefined;
+      const pkgName = parts[1].replace(/@[^/]+$/, '');
+      return { prefix: pkgName, relativePath: parts.slice(2).join('/'), npmVersion };
     }
   }
 
@@ -159,6 +167,9 @@ function isProjectFile(filePath: string, contractName: string): boolean {
   // Files directly in src/ or contracts/ are project files
   if (parts[0] === 'src' || parts[0] === 'contracts') return true;
 
+  // Files under project/ prefix (e.g., "project/contracts/...")
+  if (parts[0] === 'project') return true;
+
   // Files directly in the root (no subdirectory) matching the contract name
   if (parts.length === 1) {
     const baseName = parts[0].replace(/\.sol$/, '');
@@ -186,6 +197,7 @@ export function parseVerifiedSources(
 
   const projectFiles = new Map<string, string>();
   const depGroupMap = new Map<string, Map<string, string>>();
+  const depNpmVersions = new Map<string, string>();
 
   for (const [filePath, { content }] of Object.entries(processedSources)) {
     // Check if it's a project file
@@ -203,6 +215,9 @@ export function parseVerifiedSources(
         depGroupMap.set(dep.prefix, files);
       }
       files.set(dep.relativePath, content);
+      if (dep.npmVersion) {
+        depNpmVersions.set(dep.prefix, dep.npmVersion);
+      }
     } else {
       // Can't determine if it's a dep — treat as project file
       projectFiles.set(filePath, content);
@@ -211,7 +226,12 @@ export function parseVerifiedSources(
 
   const dependencyGroups: DependencyGroup[] = [];
   for (const [prefix, files] of depGroupMap) {
-    dependencyGroups.push({ prefix, files });
+    const group: DependencyGroup = { prefix, files };
+    const npmVersion = depNpmVersions.get(prefix);
+    if (npmVersion) {
+      group.npmVersion = npmVersion;
+    }
+    dependencyGroups.push(group);
   }
 
   return { projectFiles, dependencyGroups };

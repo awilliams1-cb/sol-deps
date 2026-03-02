@@ -6,7 +6,7 @@ interface TomlDep {
   name: string;
   version: string;
   source: string;
-  checksum: string;
+  checksum?: string;
   type: string;
   install_path: string;
   commit_hash?: string;

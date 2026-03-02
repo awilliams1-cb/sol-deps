@@ -37,7 +37,9 @@ export function generateToml(lockfile: Lockfile): string {
     lines.push(`name = "${escapeTomlString(dep.name)}"`);
     lines.push(`version = "${escapeTomlString(dep.version)}"`);
     lines.push(`source = "${escapeTomlString(dep.source)}"`);
-    lines.push(`checksum = "${escapeTomlString(dep.checksum)}"`);
+    if (dep.checksum) {
+      lines.push(`checksum = "${escapeTomlString(dep.checksum)}"`);
+    }
     lines.push(`type = "${dep.type}"`);
     lines.push(`install_path = "${escapeTomlString(dep.installPath)}"`);
     if (dep.commitHash) {

@@ -49,15 +49,21 @@ export async function install(args: InstallArgs): Promise<void> {
 
     // Check if already installed with correct checksum
     if (!args.force && await fileExists(targetDir)) {
-      const currentChecksum = await computeChecksum(targetDir);
-      if (currentChecksum === dep.checksum) {
-        console.log(`  SKIP     ${dep.name}@${dep.version} (already installed)`);
+      if (dep.checksum) {
+        const currentChecksum = await computeChecksum(targetDir);
+        if (currentChecksum === dep.checksum) {
+          console.log(`  SKIP     ${dep.name}@${dep.version} (already installed)`);
+          skipped++;
+          continue;
+        }
+        // Checksum mismatch — remove and re-download
+        console.log(`  UPDATE   ${dep.name}@${dep.version} (checksum mismatch, re-downloading)`);
+        await rm(targetDir, { recursive: true, force: true });
+      } else {
+        console.log(`  SKIP     ${dep.name}@${dep.version} (already installed, no checksum to verify)`);
         skipped++;
         continue;
       }
-      // Checksum mismatch — remove and re-download
-      console.log(`  UPDATE   ${dep.name}@${dep.version} (checksum mismatch, re-downloading)`);
-      await rm(targetDir, { recursive: true, force: true });
     } else if (args.force && await fileExists(targetDir)) {
       await rm(targetDir, { recursive: true, force: true });
     }
@@ -68,11 +74,13 @@ export async function install(args: InstallArgs): Promise<void> {
       await downloadDep(dep, targetDir, args.githubToken);
 
       // Verify post-download checksum
-      const actualChecksum = await computeChecksum(targetDir);
-      if (actualChecksum !== dep.checksum) {
-        console.warn(`  WARNING  ${dep.name}@${dep.version}: post-download checksum does not match lockfile`);
-        console.warn(`           expected: ${dep.checksum}`);
-        console.warn(`           actual:   ${actualChecksum}`);
+      if (dep.checksum) {
+        const actualChecksum = await computeChecksum(targetDir);
+        if (actualChecksum !== dep.checksum) {
+          console.warn(`  WARNING  ${dep.name}@${dep.version}: post-download checksum does not match lockfile`);
+          console.warn(`           expected: ${dep.checksum}`);
+          console.warn(`           actual:   ${actualChecksum}`);
+        }
       }
 
       installed++;
