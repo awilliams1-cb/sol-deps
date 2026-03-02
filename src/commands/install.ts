@@ -11,6 +11,7 @@ export interface InstallArgs {
   projectDir: string;    // project root
   githubToken?: string;  // for GitHub API rate limits
   force?: boolean;       // re-download even if checksum matches
+  skipVerify?: boolean;  // skip checksum verification
 }
 
 /**
@@ -49,7 +50,7 @@ export async function install(args: InstallArgs): Promise<void> {
 
     // Check if already installed with correct checksum
     if (!args.force && await fileExists(targetDir)) {
-      if (dep.checksum) {
+      if (!args.skipVerify && dep.checksum) {
         const currentChecksum = await computeChecksum(targetDir);
         if (currentChecksum === dep.checksum) {
           console.log(`  SKIP     ${dep.name}@${dep.version} (already installed)`);
@@ -60,7 +61,7 @@ export async function install(args: InstallArgs): Promise<void> {
         console.log(`  UPDATE   ${dep.name}@${dep.version} (checksum mismatch, re-downloading)`);
         await rm(targetDir, { recursive: true, force: true });
       } else {
-        console.log(`  SKIP     ${dep.name}@${dep.version} (already installed, no checksum to verify)`);
+        console.log(`  SKIP     ${dep.name}@${dep.version} (already installed)`);
         skipped++;
         continue;
       }
@@ -74,7 +75,7 @@ export async function install(args: InstallArgs): Promise<void> {
       await downloadDep(dep, targetDir, args.githubToken);
 
       // Verify post-download checksum
-      if (dep.checksum) {
+      if (!args.skipVerify && dep.checksum) {
         const actualChecksum = await computeChecksum(targetDir);
         if (actualChecksum !== dep.checksum) {
           console.warn(`  WARNING  ${dep.name}@${dep.version}: post-download checksum does not match lockfile`);

@@ -134,6 +134,11 @@ export async function run(argv: string[]): Promise<void> {
             describe: 'Re-download all deps even if checksums match',
             type: 'boolean',
             default: false,
+          })
+          .option('skip-verify', {
+            describe: 'Skip checksum verification after downloading',
+            type: 'boolean',
+            default: false,
           }),
     )
     .command(
@@ -230,7 +235,7 @@ export async function run(argv: string[]): Promise<void> {
       lockfile: parsed.lockfile as string,
     });
 
-    if (result.mismatched.length > 0 || result.missing.length > 0) {
+    if (result.mismatched.length > 0 || result.missing.length > 0 || result.noChecksum.length > 0) {
       process.exitCode = 1;
     }
   } else if (command === 'install') {
@@ -241,6 +246,7 @@ export async function run(argv: string[]): Promise<void> {
         (parsed.githubToken as string | undefined) ??
         process.env.GITHUB_TOKEN,
       force: parsed.force as boolean | undefined,
+      skipVerify: parsed.skipVerify as boolean | undefined,
     });
   } else if (command === 'inspect') {
     const etherscanKey =

@@ -13,6 +13,7 @@ export interface VerifyResult {
   matched: number;
   mismatched: { dep: ResolvedDependency; expected: string; actual: string }[];
   missing: ResolvedDependency[];
+  noChecksum: ResolvedDependency[];
 }
 
 /**
@@ -35,6 +36,7 @@ export async function verify(args: VerifyArgs): Promise<VerifyResult> {
     matched: 0,
     mismatched: [],
     missing: [],
+    noChecksum: [],
   };
 
   for (const dep of lockfile.dependencies) {
@@ -47,7 +49,8 @@ export async function verify(args: VerifyArgs): Promise<VerifyResult> {
     }
 
     if (!dep.checksum) {
-      console.log(`  SKIP     ${dep.name}@${dep.version} (no checksum)`);
+      result.noChecksum.push(dep);
+      console.log(`  FAIL     ${dep.name}@${dep.version} (no checksum in lockfile)`);
       continue;
     }
 
@@ -65,7 +68,11 @@ export async function verify(args: VerifyArgs): Promise<VerifyResult> {
 
   // Print summary
   console.log('');
-  console.log(`Verification complete: ${result.matched} matched, ${result.mismatched.length} mismatched, ${result.missing.length} missing`);
+  const parts = [`${result.matched} matched`];
+  if (result.mismatched.length > 0) parts.push(`${result.mismatched.length} mismatched`);
+  if (result.missing.length > 0) parts.push(`${result.missing.length} missing`);
+  if (result.noChecksum.length > 0) parts.push(`${result.noChecksum.length} no checksum`);
+  console.log(`Verification complete: ${parts.join(', ')}`);
 
   return result;
 }
