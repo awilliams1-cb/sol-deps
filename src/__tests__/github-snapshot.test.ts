@@ -200,15 +200,6 @@ describe('buildSnapshot', () => {
     expect(snapshot.manifests['contracts.lock'].resolved).toBeDefined();
   });
 
-  it('uses provided jobId in job field', () => {
-    const resolved = [makeResolvedDep()];
-    const parsed = [makeParsedDep()];
-
-    const snapshot = buildSnapshot(resolved, parsed, { ...META, jobId: 'ci-12345' });
-
-    expect(snapshot.job.id).toBe('ci-12345');
-  });
-
   it('does not include dependencies array when nestedDependencies is empty', () => {
     const resolved = [makeResolvedDep({ nestedDependencies: [] })];
     const parsed = [makeParsedDep()];

@@ -64,7 +64,7 @@ describe('generate integration test', () => {
       (d) => d.name === 'foundry-rs/forge-std' && d.type === 'direct',
     );
     expect(forgeStd).toBeDefined();
-    expect(forgeStd!.version).toBe('1.15.0');
+    expect(forgeStd!.version).toBe('v1.15.0');
     expect(forgeStd!.source).toBe(
       'git+https://github.com/foundry-rs/forge-std',
     );
@@ -77,7 +77,7 @@ describe('generate integration test', () => {
         d.name === 'OpenZeppelin/openzeppelin-contracts' && d.type === 'direct',
     );
     expect(oz).toBeDefined();
-    expect(oz!.version).toBe('5.6.1');
+    expect(oz!.version).toBe('v5.6.1');
     expect(oz!.source).toBe(
       'git+https://github.com/OpenZeppelin/openzeppelin-contracts',
     );
@@ -88,7 +88,7 @@ describe('generate integration test', () => {
       (d) => d.name === 'Vectorized/solady' && d.type === 'direct',
     );
     expect(solady).toBeDefined();
-    expect(solady!.version).toBe('0.1.1');
+    expect(solady!.version).toBe('v0.1.1');
     expect(solady!.source).toBe(
       'git+https://github.com/Vectorized/solady',
     );
@@ -101,7 +101,7 @@ describe('generate integration test', () => {
         d.type === 'direct',
     );
     expect(ozUpg).toBeDefined();
-    expect(ozUpg!.version).toBe('4.7.3');
+    expect(ozUpg!.version).toBe('v4.7.3');
     expect(ozUpg!.source).toBe(
       'git+https://github.com/OpenZeppelin/openzeppelin-contracts-upgradeable',
     );

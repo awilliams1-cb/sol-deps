@@ -82,15 +82,7 @@ export async function run(argv: string[]): Promise<void> {
             type: 'string',
           })
           .option('sha', {
-            describe: 'Override HEAD commit SHA',
-            type: 'string',
-          })
-          .option('ref', {
-            describe: 'Override branch ref (e.g. refs/heads/main)',
-            type: 'string',
-          })
-          .option('job-id', {
-            describe: 'CI job ID for correlator',
+            describe: 'Override default-branch HEAD SHA (auto-detected from GitHub API)',
             type: 'string',
           }),
     )
@@ -224,8 +216,6 @@ export async function run(argv: string[]): Promise<void> {
       output: (parsed.output as string | undefined) ?? '',
       githubToken,
       sha: parsed.sha as string | undefined,
-      ref: parsed.ref as string | undefined,
-      jobId: parsed.jobId as string | undefined,
     };
 
     await submit(args);

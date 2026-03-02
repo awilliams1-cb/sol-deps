@@ -92,14 +92,34 @@ export async function resolveVersionTag(
   return null;
 }
 
+/**
+ * Fetch the default branch name and its HEAD SHA for a repo.
+ */
+export async function getDefaultBranchInfo(
+  owner: string,
+  repo: string,
+): Promise<{ branch: string; sha: string }> {
+  const octokit = getOctokit();
+  const { data } = await octokit.repos.get({ owner, repo });
+  const branch = data.default_branch;
+  const { data: branchData } = await octokit.repos.getBranch({ owner, repo, branch });
+  return { branch, sha: branchData.commit.sha };
+}
+
 export async function submitSnapshot(
   owner: string,
   repo: string,
   snapshot: GitHubSnapshot,
 ): Promise<void> {
   const octokit = getOctokit();
-  await octokit.request(
+  const response = await octokit.request(
     'POST /repos/{owner}/{repo}/dependency-graph/snapshots',
     { owner, repo, ...snapshot },
   );
+
+  if (response.data?.result === 'SUCCESS') {
+    console.log(`  Dependency graph updated successfully.`);
+  } else {
+    console.warn(`  API response: ${response.data?.message ?? 'unknown'}`);
+  }
 }
