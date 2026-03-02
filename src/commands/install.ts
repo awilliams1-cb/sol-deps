@@ -48,6 +48,13 @@ export async function install(args: InstallArgs): Promise<void> {
   for (const dep of sorted) {
     const targetDir = path.resolve(projectDir, dep.installPath);
 
+    // Fail if verification is on but no checksum is available
+    if (!args.skipVerify && !dep.checksum) {
+      console.error(`  FAIL     ${dep.name}@${dep.version} (no checksum in lockfile, use --skip-verify to bypass)`);
+      failed++;
+      continue;
+    }
+
     // Check if already installed with correct checksum
     if (!args.force && await fileExists(targetDir)) {
       if (!args.skipVerify && dep.checksum) {
