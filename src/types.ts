@@ -30,6 +30,11 @@ export interface ResolvedDependency {
 export interface Lockfile {
   name: string;
   version: string;
+  root?: {
+    source: string;        // "git+https://github.com/owner/repo.git"
+    commitHash?: string;   // full 40-char SHA
+    tag?: string;          // version tag if resolved to one
+  };
   dependencies: ResolvedDependency[];
 }
 

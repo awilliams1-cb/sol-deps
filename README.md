@@ -130,6 +130,75 @@ Install complete: 3 installed, 1 skipped, 0 failed
 
 **Note:** `install` produces a plain file tree (no `.git` directories or git submodule setup). It is intended for reproducibility and verification, not as a replacement for `forge install`.
 
+### `inspect` -- Reconstruct lockfile from a deployed contract
+
+Fetches verified source code for a deployed contract from Etherscan, identifies all dependencies, and uses git object hashing to locate the exact version of each dependency used at deploy time. Produces a reconstructed `contracts.lock` lockfile — enabling supply-chain auditing for any verified contract without access to the original project repository.
+
+```bash
+sol-deps inspect <address> --chain <chainId> [options]
+```
+
+**Options:**
+
+| Option | Alias | Description | Default |
+|---|---|---|---|
+| `--chain` | `-c` | Chain ID (required) | -- |
+| `--etherscan-key` | `-e` | Etherscan API key (also reads `ETHERSCAN_API_KEY` env var) | -- |
+| `--github-token` | -- | GitHub token for cloning repos (also reads `GITHUB_TOKEN` env var) | -- |
+| `--output` | `-o` | Output lockfile path | `contracts.lock` |
+| `--name` | `-n` | Project name override | contract name |
+| `--use-claude` | -- | Enable Claude agent for identifying unknown repos (requires `LLM_GATEWAY_API_KEY`) | `false` |
+
+**Example:**
+
+```bash
+# Inspect a verified contract on Base
+ETHERSCAN_API_KEY=xxx GITHUB_TOKEN=ghp_xxx sol-deps inspect \
+  0x7458bfdc30034eb860b265e6068121d18fa5aa72 \
+  --chain 8453 --name coinbase/cbBTC
+
+# Inspect on Ethereum mainnet with Claude agent for unknown deps
+sol-deps inspect 0xdead...beef --chain 1 --use-claude
+```
+
+**Output:**
+
+```
+Inspecting contract 0x7458...aa72 on chain 8453 (Base)...
+  Contract: cbBTC (compiler v0.8.22)
+  Deploy time: 2024-08-26T12:39:21Z
+  Found 3 dependency groups in verified source
+
+  Identifying repositories...
+    @openzeppelin/contracts              → OpenZeppelin/openzeppelin-contracts (known)
+    lib/solady                           → Vectorized/solady (known)
+    lib/custom-lib                       → unresolved (use --use-claude to identify)
+
+  Resolving versions via git object hashes...
+    OpenZeppelin/openzeppelin-contracts: cloning...
+      SafeERC20.sol             → 93 boundary commits, 42 before deploy
+      ERC20.sol                 → 87 boundary commits, 40 before deploy
+      Intersection              → 38 viable commits
+      Best match                → 5.0.2 (tag: v5.0.2)
+    Vectorized/solady: cloning...
+      SafeTransferLib.sol       → 15 boundary commits, 12 before deploy
+      Best match                → 0.0.235 (tag: 0.0.235)
+
+  Writing contracts.lock...
+
+Inspect complete: 2 resolved, 1 unresolved
+```
+
+**How it works:**
+
+1. Fetches verified source code and deploy timestamp from Etherscan's v2 API
+2. Parses sources into project files vs dependency groups (handles `@scope/pkg`, `lib/name`, `node_modules/` path conventions, and flattened single-file contracts)
+3. Maps each dependency group to a GitHub repository using known mappings for common Solidity deps, GitHub search, or optionally a Claude agent for unknowns
+4. For each identified repo, computes [git object hashes](https://git-scm.com/book/en/v2/Git-Internals-Git-Objects) (`blob <size>\0<content>` → SHA-1) for the dependency's files, then searches the repo with `git log --find-object` to find commits containing those exact file contents
+5. Intersects viable commits across all files in a dependency, filters to commits before the deploy timestamp, and resolves to the best matching version tag (or a pseudo-version if untagged)
+
+**Supported chains:** Any chain supported by [Etherscan's v2 API](https://docs.etherscan.io/etherscan-v2) (Ethereum, Base, Arbitrum, Optimism, Polygon, BSC, and more).
+
 ### `submit` -- Submit to GitHub Dependency Graph
 
 Resolves dependencies and submits them to the [GitHub Dependency Submission API](https://docs.github.com/en/rest/dependency-graph/dependency-submission) as an SBOM snapshot. This makes Solidity dependencies visible in GitHub's dependency graph and Dependabot alerts.
@@ -166,6 +235,23 @@ sol-deps submit ./my-project \
   --output contracts.lock \
   --github-token ghp_xxx
 ```
+
+## Environment Variables
+
+Copy `.env.example` to `.env.local` and fill in the values:
+
+```bash
+cp .env.example .env.local
+```
+
+| Variable | Required for | Description |
+|---|---|---|
+| `ETHERSCAN_API_KEY` | `inspect` | Etherscan API key for fetching verified source code ([get one here](https://etherscan.io/myapikey)) |
+| `GITHUB_TOKEN` | `inspect`, `submit`, `generate` | GitHub personal access token for API rate limits, cloning repos, and dependency submission |
+| `LLM_GATEWAY_URL` | `inspect --use-claude` | Base URL for the LLM gateway |
+| `LLM_GATEWAY_API_KEY` | `inspect --use-claude` | API key for the LLM gateway |
+
+All variables can also be passed as CLI flags (e.g. `--etherscan-key`, `--github-token`).
 
 ## Dependency Sources
 

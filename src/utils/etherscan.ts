@@ -37,6 +37,8 @@ interface EtherscanCreationResult {
   contractAddress: string;
   contractCreator: string;
   txHash: string;
+  blockNumber?: string;
+  timestamp?: string;
 }
 
 const BASE_URL = 'https://api.etherscan.io/v2/api';
@@ -123,14 +125,13 @@ export async function fetchVerifiedSource(
 
 /**
  * Fetch the deployment timestamp for a contract address.
- * Uses getcontractcreation to get the creation tx, then looks up the block timestamp.
+ * Uses getcontractcreation which returns the timestamp directly.
  */
 export async function fetchDeployTimestamp(
   address: string,
   chainId: number,
   apiKey: string,
 ): Promise<number> {
-  // Step 1: Get the creation transaction hash
   const creationUrl = new URL(BASE_URL);
   creationUrl.searchParams.set('chainid', String(chainId));
   creationUrl.searchParams.set('module', 'contract');
@@ -153,14 +154,19 @@ export async function fetchDeployTimestamp(
     throw new Error(`Could not find creation tx for ${address}: ${creationData.message}`);
   }
 
-  const txHash = creationData.result[0].txHash;
+  const result = creationData.result[0];
 
-  // Step 2: Get the transaction receipt to find the block number
+  // The v2 API returns timestamp directly in the creation response
+  if (result.timestamp) {
+    return parseInt(result.timestamp, 10);
+  }
+
+  // Fallback: look up the block timestamp via the tx hash
   const txUrl = new URL(BASE_URL);
   txUrl.searchParams.set('chainid', String(chainId));
   txUrl.searchParams.set('module', 'proxy');
   txUrl.searchParams.set('action', 'eth_getTransactionByHash');
-  txUrl.searchParams.set('txhash', txHash);
+  txUrl.searchParams.set('txhash', result.txHash);
   txUrl.searchParams.set('apikey', apiKey);
 
   const txResponse = await fetch(txUrl.toString());
@@ -172,14 +178,11 @@ export async function fetchDeployTimestamp(
     result: { blockNumber: string };
   };
 
-  const blockNumberHex = txData.result.blockNumber;
-
-  // Step 3: Get the block timestamp
   const blockUrl = new URL(BASE_URL);
   blockUrl.searchParams.set('chainid', String(chainId));
   blockUrl.searchParams.set('module', 'proxy');
   blockUrl.searchParams.set('action', 'eth_getBlockByNumber');
-  blockUrl.searchParams.set('tag', blockNumberHex);
+  blockUrl.searchParams.set('tag', txData.result.blockNumber);
   blockUrl.searchParams.set('boolean', 'false');
   blockUrl.searchParams.set('apikey', apiKey);
 

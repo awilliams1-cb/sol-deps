@@ -11,8 +11,7 @@ import { computeChecksum } from './resolvers/checksum.js';
 import { generateToml } from './writers/toml.js';
 import { buildSnapshot } from './writers/github.js';
 import { initOctokit, submitSnapshot } from './utils/github.js';
-import { describeTag, getHeadSha, getCurrentRef } from './utils/git.js';
-import { extractOrgAndName } from './utils/git.js';
+import { describeTag, getHeadSha, getCurrentRef, getRemoteUrl, extractOrgAndName } from './utils/git.js';
 
 /**
  * Build a source URL for a dependency.
@@ -213,10 +212,27 @@ export async function generate(args: CliArgs): Promise<void> {
     resolved.nestedDependencies = nested;
   }
 
+  // Build root project metadata from git info
+  let root: Lockfile['root'] | undefined;
+  const remoteUrl = await getRemoteUrl(projectDir);
+  if (remoteUrl) {
+    const orgAndName = extractOrgAndName(remoteUrl);
+    if (orgAndName) {
+      const headSha = await getHeadSha(projectDir);
+      const exactTag = await describeTag(projectDir, undefined, true);
+      root = {
+        source: `git+https://github.com/${orgAndName.org}/${orgAndName.name}.git`,
+        commitHash: headSha ?? undefined,
+        tag: exactTag ?? undefined,
+      };
+    }
+  }
+
   // Step 5-6: Generate and write lockfile
   const lockfile: Lockfile = {
     name: args.name,
     version: projectVersion,
+    root,
     dependencies: resolvedDeps,
   };
 
@@ -268,9 +284,22 @@ export async function submit(args: SubmitArgs): Promise<void> {
 
   // Optionally also write contracts.lock
   if (args.output) {
+    // Build root project metadata
+    let root: Lockfile['root'] | undefined;
+    const [rootOwner, rootRepo] = args.repo.split('/');
+    if (rootOwner && rootRepo) {
+      const exactTag = await describeTag(projectDir, undefined, true);
+      root = {
+        source: `git+https://github.com/${rootOwner}/${rootRepo}.git`,
+        commitHash: sha,
+        tag: exactTag ?? undefined,
+      };
+    }
+
     const lockfile: Lockfile = {
       name: args.name,
       version: projectVersion,
+      root,
       dependencies: resolvedDeps,
     };
     const toml = generateToml(lockfile);

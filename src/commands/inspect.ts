@@ -13,6 +13,7 @@ import { generateToml } from '../writers/toml.js';
 import { initOctokit } from '../utils/github.js';
 import type { DependencyGroup } from '../parsers/verified-source.js';
 import type { IdentifiedRepo } from '../resolvers/repo-identifier.js';
+import { identifyRootProject } from '../resolvers/root-identifier.js';
 
 export interface InspectArgs {
   address: string;
@@ -119,22 +120,7 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
   );
   console.log(`  Found ${parsed.projectFiles.size} project file${parsed.projectFiles.size !== 1 ? 's' : ''}`);
 
-  if (parsed.dependencyGroups.length === 0) {
-    console.log('\n  No dependencies found.');
-    const lockfile: Lockfile = {
-      name: nameOverride ?? contract.contractName,
-      version: '0.0.0',
-      dependencies: [],
-    };
-    const toml = generateToml(lockfile);
-    await writeFile(output, toml);
-    console.log(`\n  Written to ${output}`);
-    return lockfile;
-  }
-
-  // Step 3: Identify repositories
-  console.log('\n  Identifying repositories...');
-
+  // Initialize Claude agent early (used by both root identification and dep identification)
   let claudeAgent: ClaudeAgentClient | undefined;
   if (useClaude) {
     try {
@@ -146,6 +132,83 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
       );
     }
   }
+
+  // Identify root project
+  let rootInfo: Lockfile['root'] | undefined;
+  let rootName = nameOverride ?? contract.contractName;
+
+  if (parsed.projectFiles.size > 0) {
+    console.log('\n  Identifying root project...');
+    try {
+      const rootRepo = await identifyRootProject(parsed.projectFiles, nameOverride, claudeAgent);
+      if (rootRepo) {
+        rootName = `${rootRepo.owner}/${rootRepo.repo}`;
+        console.log(`    Root project: ${rootName}`);
+
+        // Clone root repo and resolve version via object hashes
+        try {
+          const rootRepoDir = await ensureRepoClone(rootRepo.owner, rootRepo.repo, githubToken);
+
+          // Compute git object hashes for project files
+          const rootObjectHashes = new Map<string, string>();
+          for (const [relativePath, content] of parsed.projectFiles) {
+            const normalized = normalizeSourceContent(content);
+            const hash = gitObjectHash(normalized);
+            rootObjectHashes.set(relativePath, hash);
+          }
+
+          const rootVersion = await resolveVersionFromObjectHashes(
+            rootRepoDir,
+            rootObjectHashes,
+            contract.deployTimestamp,
+            (msg) => console.log(msg),
+          );
+
+          if (rootVersion) {
+            rootInfo = {
+              source: `git+https://github.com/${rootRepo.owner}/${rootRepo.repo}.git`,
+              commitHash: rootVersion.commitHash,
+              tag: rootVersion.tag,
+            };
+            console.log(`    Root version: ${rootVersion.version} (${rootVersion.commitHash.slice(0, 12)})`);
+          } else {
+            rootInfo = {
+              source: `git+https://github.com/${rootRepo.owner}/${rootRepo.repo}.git`,
+            };
+            console.log('    Could not resolve root version');
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.log(`    Warning: Could not resolve root version: ${message}`);
+          rootInfo = {
+            source: `git+https://github.com/${rootRepo.owner}/${rootRepo.repo}.git`,
+          };
+        }
+      } else {
+        console.log('    Could not identify root project repository');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.log(`    Warning: Root project identification failed: ${message}`);
+    }
+  }
+
+  if (parsed.dependencyGroups.length === 0) {
+    console.log('\n  No dependencies found.');
+    const lockfile: Lockfile = {
+      name: rootName,
+      version: '0.0.0',
+      root: rootInfo,
+      dependencies: [],
+    };
+    const toml = generateToml(lockfile);
+    await writeFile(output, toml);
+    console.log(`\n  Written to ${output}`);
+    return lockfile;
+  }
+
+  // Step 3: Identify repositories
+  console.log('\n  Identifying repositories...');
 
   const identifiedDeps: {
     group: DependencyGroup;
@@ -233,8 +296,9 @@ export async function inspect(args: InspectArgs): Promise<Lockfile> {
 
   // Step 5: Build and write lockfile
   const lockfile: Lockfile = {
-    name: nameOverride ?? contract.contractName,
-    version: '0.0.0',
+    name: rootName,
+    version: rootInfo?.tag ?? '0.0.0',
+    root: rootInfo,
     dependencies,
   };
 

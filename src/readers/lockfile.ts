@@ -16,6 +16,9 @@ interface TomlDep {
 interface TomlLockfile {
   name: string;
   version: string;
+  root_source?: string;
+  root_commit_hash?: string;
+  root_tag?: string;
   dependency: TomlDep[];
 }
 
@@ -43,9 +46,19 @@ export async function readLockfile(lockfilePath: string): Promise<Lockfile> {
     nestedDependencies: dep.nested_dependencies ?? [],
   }));
 
-  return {
+  const lockfile: Lockfile = {
     name: parsed.name,
     version: parsed.version,
     dependencies,
   };
+
+  if (parsed.root_source) {
+    lockfile.root = {
+      source: parsed.root_source,
+      commitHash: parsed.root_commit_hash,
+      tag: parsed.root_tag,
+    };
+  }
+
+  return lockfile;
 }
