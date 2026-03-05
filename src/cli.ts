@@ -2,6 +2,8 @@ import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import type { CliArgs, SubmitArgs } from './types.js';
 import { generate, submit } from './main.js';
+import { verify } from './commands/verify.js';
+import { install } from './commands/install.js';
 
 export async function run(argv: string[]): Promise<void> {
   const parsed = await yargs(hideBin(argv))
@@ -91,6 +93,48 @@ export async function run(argv: string[]): Promise<void> {
             type: 'string',
           }),
     )
+    .command(
+      'verify [projectDir]',
+      'Verify on-disk dependencies match lockfile checksums',
+      (yargs) =>
+        yargs
+          .positional('projectDir', {
+            describe: 'Path to the Solidity project directory',
+            type: 'string',
+            default: '.',
+          })
+          .option('lockfile', {
+            describe: 'Path to lockfile',
+            type: 'string',
+            default: 'contracts.lock',
+          }),
+    )
+    .command(
+      'install [projectDir]',
+      'Download and place dependencies from a lockfile',
+      (yargs) =>
+        yargs
+          .positional('projectDir', {
+            describe: 'Path to the Solidity project directory',
+            type: 'string',
+            default: '.',
+          })
+          .option('lockfile', {
+            describe: 'Path to lockfile',
+            type: 'string',
+            default: 'contracts.lock',
+          })
+          .option('github-token', {
+            describe:
+              'GitHub API token for rate limits (also reads GITHUB_TOKEN env var)',
+            type: 'string',
+          })
+          .option('force', {
+            describe: 'Re-download all deps even if checksums match',
+            type: 'boolean',
+            default: false,
+          }),
+    )
     .demandCommand(1, 'You need to specify a command (e.g., generate)')
     .strict()
     .help()
@@ -134,5 +178,23 @@ export async function run(argv: string[]): Promise<void> {
     };
 
     await submit(args);
+  } else if (command === 'verify') {
+    const result = await verify({
+      projectDir: parsed.projectDir as string,
+      lockfile: parsed.lockfile as string,
+    });
+
+    if (result.mismatched.length > 0 || result.missing.length > 0) {
+      process.exitCode = 1;
+    }
+  } else if (command === 'install') {
+    await install({
+      projectDir: parsed.projectDir as string,
+      lockfile: parsed.lockfile as string,
+      githubToken:
+        (parsed.githubToken as string | undefined) ??
+        process.env.GITHUB_TOKEN,
+      force: parsed.force as boolean | undefined,
+    });
   }
 }
