@@ -52,7 +52,7 @@ function nestedToPurl(nested: string): string {
 export function buildSnapshot(
   resolvedDeps: ResolvedDependency[],
   parsedDeps: ParsedDependency[],
-  meta: { sha: string; ref: string; version: string; jobId?: string },
+  meta: { sha: string; ref: string; version: string },
 ): GitHubSnapshot {
   const resolved: Record<string, GitHubResolvedDep> = {};
   let skipped = 0;
@@ -94,7 +94,7 @@ export function buildSnapshot(
     `Submitting ${submitted} of ${total} dependencies${skipped > 0 ? ` (${skipped} unknown skipped)` : ''}`,
   );
 
-  const jobId = meta.jobId ?? `sol-deps-${Date.now()}`;
+  const jobId = `sol-deps-${Date.now()}`;
 
   const manifest: GitHubManifest = {
     name: 'contracts.lock',

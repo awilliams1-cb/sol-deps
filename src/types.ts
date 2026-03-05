@@ -20,7 +20,7 @@ export interface ResolvedDependency {
   name: string;
   version: string;
   source: string;            // git+https://... format
-  checksum: string;          // sha512-... (SRI format)
+  checksum?: string;         // sha512-... (SRI format)
   type: 'direct' | 'transitive';
   installPath: string;       // relative path from project root (e.g., "lib/forge-std")
   commitHash?: string;       // full 40-char git commit SHA when known
@@ -30,6 +30,10 @@ export interface ResolvedDependency {
 export interface Lockfile {
   name: string;
   version: string;
+  root?: {
+    source: string;        // "git+https://github.com/owner/repo.git"
+    commitHash?: string;   // full 40-char SHA
+  };
   dependencies: ResolvedDependency[];
 }
 
@@ -67,9 +71,7 @@ export interface CliArgs {
 
 export interface SubmitArgs extends CliArgs {
   repo: string;        // "owner/repo" format — required for API
-  sha?: string;        // Override HEAD commit SHA
-  ref?: string;        // Override branch ref
-  jobId?: string;      // CI job ID for correlator
+  sha?: string;        // Override default-branch HEAD SHA (auto-detected from GitHub API)
 }
 
 export interface GitHubSnapshot {

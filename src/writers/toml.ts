@@ -22,6 +22,14 @@ export function generateToml(lockfile: Lockfile): string {
   lines.push(`name = "${escapeTomlString(lockfile.name)}"`);
   lines.push(`version = "${escapeTomlString(lockfile.version)}"`);
 
+  // Root project metadata
+  if (lockfile.root) {
+    lines.push(`root_source = "${escapeTomlString(lockfile.root.source)}"`);
+    if (lockfile.root.commitHash) {
+      lines.push(`root_commit_hash = "${escapeTomlString(lockfile.root.commitHash)}"`);
+    }
+  }
+
   // Dependencies
   for (const dep of lockfile.dependencies) {
     lines.push('');
@@ -29,7 +37,9 @@ export function generateToml(lockfile: Lockfile): string {
     lines.push(`name = "${escapeTomlString(dep.name)}"`);
     lines.push(`version = "${escapeTomlString(dep.version)}"`);
     lines.push(`source = "${escapeTomlString(dep.source)}"`);
-    lines.push(`checksum = "${escapeTomlString(dep.checksum)}"`);
+    if (dep.checksum) {
+      lines.push(`checksum = "${escapeTomlString(dep.checksum)}"`);
+    }
     lines.push(`type = "${dep.type}"`);
     lines.push(`install_path = "${escapeTomlString(dep.installPath)}"`);
     if (dep.commitHash) {

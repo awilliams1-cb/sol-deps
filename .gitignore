@@ -3,3 +3,4 @@ dist/
 *.tsbuildinfo
 contracts.lock
 example-project/
+.env.local

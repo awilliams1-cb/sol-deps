@@ -4,26 +4,22 @@ import { resolveVersionTag } from '../utils/github.js';
 import { extractOrgAndName } from '../utils/git.js';
 
 /**
- * Strip 'v' prefix from a tag to get a semver-like version.
- */
-function stripVPrefix(tag: string): string {
-  return tag.startsWith('v') ? tag.slice(1) : tag;
-}
-
-/**
  * Parse git describe output to extract the base version tag.
+ * The tag is kept as-is (including any 'v' prefix) so versions
+ * clearly correspond to actual git tags.
+ *
  * Examples:
- *   "v1.0.0" → { tag: "1.0.0", isExact: true }
- *   "v0.0.235-1-gd87a6ba" → { tag: "0.0.235", isExact: false }
+ *   "v1.0.0" → { tag: "v1.0.0", isExact: true }
+ *   "v0.0.235-1-gd87a6ba" → { tag: "v0.0.235", isExact: false }
  *   "0.0.235-1-gd87a6ba" → { tag: "0.0.235", isExact: false }
  */
 function parseDescribeOutput(desc: string): { tag: string; isExact: boolean } {
   // Check if it's an exact tag match (no -N-gHASH suffix)
   const relativeMatch = desc.match(/^(.+)-\d+-g[0-9a-f]+$/);
   if (relativeMatch) {
-    return { tag: stripVPrefix(relativeMatch[1]), isExact: false };
+    return { tag: (relativeMatch[1]), isExact: false };
   }
-  return { tag: stripVPrefix(desc), isExact: true };
+  return { tag: (desc), isExact: true };
 }
 
 /**
@@ -39,14 +35,14 @@ export async function resolveGitVersion(
     // Verify it's exact by checking the describe output
     const described = await describeTag(dep.path, commitHash, true);
     if (described) {
-      return stripVPrefix(tag);
+      return (tag);
     }
     // If not exact match, fall through to pseudo-version
   }
 
   if (!commitHash) {
     // No commit hash available, use tag if we have one
-    if (tag) return stripVPrefix(tag);
+    if (tag) return (tag);
     return '0.0.0';
   }
 
@@ -104,12 +100,12 @@ export async function resolveOrphanedVersion(
           if (dep.source.commitHash && dep.source.commitHash !== result.commitHash) {
             // Content is at a different commit than the tagged version → pseudo-version
             return {
-              version: `${stripVPrefix(result.tag)}-0-${dep.source.commitHash}`,
+              version: `${(result.tag)}-0-${dep.source.commitHash}`,
               commitHash: dep.source.commitHash,
             };
           }
           return {
-            version: stripVPrefix(result.tag),
+            version: (result.tag),
             commitHash: result.commitHash,
           };
         }

@@ -10,9 +10,8 @@ import { resolveVersion } from './resolvers/version.js';
 import { computeChecksum } from './resolvers/checksum.js';
 import { generateToml } from './writers/toml.js';
 import { buildSnapshot } from './writers/github.js';
-import { initOctokit, submitSnapshot } from './utils/github.js';
-import { describeTag, getHeadSha, getCurrentRef } from './utils/git.js';
-import { extractOrgAndName } from './utils/git.js';
+import { initOctokit, getDefaultBranchInfo, submitSnapshot } from './utils/github.js';
+import { describeTag, getHeadSha, getRemoteUrl, extractOrgAndName } from './utils/git.js';
 
 /**
  * Build a source URL for a dependency.
@@ -172,7 +171,7 @@ export async function resolveDeps(args: CliArgs): Promise<{
   let projectVersion = args.version;
   if (!projectVersion) {
     const tag = await describeTag(projectDir, undefined, true);
-    projectVersion = tag?.replace(/^v/, '') ?? '0.0.0';
+    projectVersion = tag ?? '0.0.0';
   }
 
   return { resolvedDeps, allDeps, projectVersion };
@@ -213,10 +212,25 @@ export async function generate(args: CliArgs): Promise<void> {
     resolved.nestedDependencies = nested;
   }
 
+  // Build root project metadata from git info
+  let root: Lockfile['root'] | undefined;
+  const remoteUrl = await getRemoteUrl(projectDir);
+  if (remoteUrl) {
+    const orgAndName = extractOrgAndName(remoteUrl);
+    if (orgAndName) {
+      const headSha = await getHeadSha(projectDir);
+      root = {
+        source: `git+https://github.com/${orgAndName.org}/${orgAndName.name}.git`,
+        commitHash: headSha ?? undefined,
+      };
+    }
+  }
+
   // Step 5-6: Generate and write lockfile
   const lockfile: Lockfile = {
     name: args.name,
     version: projectVersion,
+    root,
     dependencies: resolvedDeps,
   };
 
@@ -235,26 +249,6 @@ export async function generate(args: CliArgs): Promise<void> {
 
 export async function submit(args: SubmitArgs): Promise<void> {
   const { resolvedDeps, allDeps, projectVersion } = await resolveDeps(args);
-  const projectDir = path.resolve(args.projectDir);
-
-  // Get git context (HEAD sha, current ref) from project dir
-  const sha = args.sha ?? await getHeadSha(projectDir);
-  if (!sha) {
-    throw new Error('Could not determine HEAD commit SHA. Use --sha to provide it manually.');
-  }
-
-  const ref = args.ref ?? await getCurrentRef(projectDir);
-  if (!ref) {
-    throw new Error('Could not determine current branch ref. Use --ref to provide it manually.');
-  }
-
-  // Build GitHub snapshot
-  const snapshot = buildSnapshot(resolvedDeps, allDeps, {
-    sha,
-    ref,
-    version: projectVersion,
-    jobId: args.jobId,
-  });
 
   // Parse owner/repo from args.repo
   const [owner, repo] = args.repo.split('/');
@@ -262,15 +256,51 @@ export async function submit(args: SubmitArgs): Promise<void> {
     throw new Error('--repo must be in "owner/repo" format');
   }
 
+  // Resolve default branch SHA and ref from GitHub API
+  let sha: string;
+  let ref: string;
+
+  if (args.sha) {
+    sha = args.sha;
+    ref = 'refs/heads/main';
+    console.log(`Using provided SHA: ${sha.slice(0, 12)}`);
+  } else {
+    try {
+      const branchInfo = await getDefaultBranchInfo(owner, repo);
+      sha = branchInfo.sha;
+      ref = `refs/heads/${branchInfo.branch}`;
+      console.log(`Default branch: ${branchInfo.branch} (${sha.slice(0, 12)})`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Could not fetch default branch info from GitHub for ${args.repo}: ${message}\n` +
+        'Use --sha to provide a commit SHA manually.',
+      );
+    }
+  }
+
+  // Build GitHub snapshot
+  const snapshot = buildSnapshot(resolvedDeps, allDeps, {
+    sha,
+    ref,
+    version: projectVersion,
+  });
+
   // POST snapshot via submitSnapshot()
   await submitSnapshot(owner, repo, snapshot);
   console.log(`\nSuccessfully submitted dependency snapshot to ${args.repo}`);
 
   // Optionally also write contracts.lock
   if (args.output) {
+    const root: Lockfile['root'] = {
+      source: `git+https://github.com/${owner}/${repo}.git`,
+      commitHash: sha,
+    };
+
     const lockfile: Lockfile = {
       name: args.name,
       version: projectVersion,
+      root,
       dependencies: resolvedDeps,
     };
     const toml = generateToml(lockfile);
