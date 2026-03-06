@@ -1,0 +1,48 @@
+name: 'sol-deps: Solidity Dependency Submission'
+description: 'Generate a Solidity dependency lockfile and submit it to the GitHub Dependency Submission API'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24
+
+    - name: Install and build sol-deps
+      shell: bash
+      run: |
+        cd "${{ github.action_path }}"
+        npm ci
+        npm run build
+
+    - name: Check for existing lockfile
+      id: lockfile
+      shell: bash
+      run: |
+        if [ -f "./contracts.lock" ]; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Submit dependencies
+      if: steps.lockfile.outputs.exists == 'true'
+      shell: bash
+      run: |
+        node "${{ github.action_path }}/dist/index.js" submit \
+          "." \
+          --name "${{ github.repository }}" \
+          --repo "${{ github.repository }}" \
+          --github-token "${{ github.token }}"
+
+    - name: Generate lockfile and submit dependencies
+      if: steps.lockfile.outputs.exists != 'true'
+      shell: bash
+      run: |
+        node "${{ github.action_path }}/dist/index.js" submit \
+          "." \
+          --name "${{ github.repository }}" \
+          --repo "${{ github.repository }}" \
+          --github-token "${{ github.token }}" \
+          --output "./contracts.lock"

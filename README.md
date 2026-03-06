@@ -11,6 +11,34 @@ npm run build
 
 The CLI is available as `sol-deps` after linking, or directly via `npx tsx src/index.ts`.
 
+## GitHub Action
+
+sol-deps ships as a reusable [composite action](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action) that other Solidity repos can use to automatically submit dependencies to the GitHub Dependency Submission API.
+
+Add the following workflow to your repository (e.g. `.github/workflows/sbom.yml`):
+
+```yaml
+name: SBOM
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: alexiswilliams/sol-deps@<commit-sha>
+```
+
+If a `contracts.lock` file already exists in your project, the action submits it directly. Otherwise it generates one automatically. The project name and GitHub token are derived automatically from the workflow context.
+
 ## Commands
 
 ### `generate` -- Create a lockfile
