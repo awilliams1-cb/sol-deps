@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - uses: alexiswilliams/sol-deps@<commit-sha>
+      - uses: awilliams1-cb/sol-deps@<commit-sha>
 ```
 
 If a `contracts.lock` file already exists in your project, the action submits it directly. Otherwise it generates one automatically. The project name and GitHub token are derived automatically from the workflow context.
