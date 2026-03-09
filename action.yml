@@ -16,6 +16,10 @@ runs:
         npm ci
         npm run build
 
+    - name: Fetch submodule tags
+      shell: bash
+      run: git submodule foreach --recursive 'git fetch --tags --quiet || true'
+
     - name: Check for existing lockfile
       id: lockfile
       shell: bash
