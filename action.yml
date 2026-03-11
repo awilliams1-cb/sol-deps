@@ -5,7 +5,7 @@ runs:
   using: 'composite'
   steps:
     - name: Set up Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
       with:
         node-version: 24
 
@@ -15,6 +15,10 @@ runs:
         cd "${{ github.action_path }}"
         npm ci
         npm run build
+
+    - name: Fetch submodule tags
+      shell: bash
+      run: git submodule foreach --recursive 'git fetch --tags --quiet || true'
 
     - name: Check for existing lockfile
       id: lockfile
