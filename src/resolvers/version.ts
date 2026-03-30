@@ -35,7 +35,7 @@ export async function resolveGitVersion(
     // Verify it's exact by checking the describe output
     const described = await describeTag(dep.path, commitHash, true);
     if (described) {
-      return (tag);
+      return (described);
     }
     // If not exact match, fall through to pseudo-version
   }
